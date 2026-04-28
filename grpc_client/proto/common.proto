@@ -1,0 +1,43 @@
+syntax = "proto3";
+
+package blockdb.v1;
+
+option go_package = "github.com/pingcap/tiproxy/proto/blockdb/v1;blockdbv1";
+
+message Value {
+  oneof kind {
+    string string_value = 1;
+    int64  int_value    = 2;
+    double double_value = 3;
+    bool   bool_value   = 4;
+    bytes  bytes_value  = 5;
+  }
+}
+
+message ColumnMeta {
+  string name = 1;
+  string logical_type = 2;
+}
+
+message Row {
+  repeated Value values = 1;
+}
+
+message ResultSet {
+  repeated ColumnMeta columns = 1;
+  repeated Row rows = 2;
+}
+
+message WriteRow {
+  map<string, Value> fields = 1;
+}
+
+message Block {
+  string block_id = 1;
+  int64 height = 2;
+  int64 timestamp = 3;
+}
+
+message WriteResult {
+  string job_id = 1;
+}

@@ -1,0 +1,108 @@
+syntax = "proto3";
+
+package blockdb.v1;
+
+option go_package = "github.com/pingcap/tiproxy/proto/blockdb/v1;blockdbv1";
+
+import "common.proto";
+
+// ---------- L1ReadService ----------
+
+service TableReadService {
+  rpc GetRow(GetRowRequest) returns (GetRowResponse);
+  rpc BatchGetRows(BatchGetRowsRequest) returns (BatchGetRowsResponse);
+  rpc FilterRows(FilterRowsRequest) returns (FilterRowsResponse);
+}
+
+message GetRowRequest {
+  string table_id = 1;
+  Value row_id = 2;
+}
+
+message GetRowResponse {
+  ResultSet result = 1;
+}
+
+message BatchGetRowsRequest {
+  string table_id = 1;
+  repeated Value row_ids = 2;
+}
+
+message BatchGetRowsResponse {
+  ResultSet result = 1;
+}
+
+message FilterRowsRequest {
+  string table_id = 1;
+  string filters = 2;
+  string order_by = 3;
+  int64 limit = 4;
+  int64 offset = 5;
+}
+
+message FilterRowsResponse {
+  ResultSet result = 1;
+}
+
+// ---------- L1WriteService ----------
+
+service L1WriteService {
+  rpc UpsertRows(UpsertRowsRequest) returns (UpsertRowsResponse);
+  rpc DeleteRows(DeleteRowsRequest) returns (DeleteRowsResponse);
+}
+
+message UpsertRowsRequest {
+  string table_id = 1;
+  repeated WriteRow rows = 2;
+  optional bool sync = 3;
+}
+
+message UpsertRowsResponse {
+  WriteResult result = 1;
+}
+
+message DeleteRowsRequest {
+  string table_id = 1;
+  repeated Value row_ids = 2;
+  bool sync = 3;
+}
+
+message DeleteRowsResponse {
+  WriteResult result = 1;
+}
+
+// ---------- L1ScanService ----------
+
+service L1ScanService {
+  rpc Scan(ScanRequest) returns (stream ScanResponse);
+}
+
+message ScanRequest {
+  string table_id = 1;
+  string by_column = 2;
+  Value range_start = 3;
+  Value range_end = 4;
+  string filters = 5;
+  repeated string columns_to_get = 6;
+}
+
+message ScanResponse {
+  ResultSet result = 1;
+}
+
+// ---------- L1SubscribeService ----------
+
+service L1SubscribeService {
+  rpc Subscribe(L1SubscribeRequest) returns (stream L1SubscribeEvent);
+}
+
+message L1SubscribeRequest {
+  repeated string table_ids = 1;
+  int64 start_timestamp = 2;
+}
+
+message L1SubscribeEvent {
+  string table_id = 1;
+  ResultSet rows = 2;
+  int64 created_at = 3;
+}

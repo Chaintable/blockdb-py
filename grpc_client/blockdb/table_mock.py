@@ -1,0 +1,121 @@
+"""Mock 实现：in-memory dict，同时覆盖 L1 + L2 table 操作.
+
+一进程一份全局存储，供 Phase 2-5 离线开发使用。
+- L1: storage[table_id][row_id_str] = row_dict
+- L2: 把 block_id 当作 row_id_str，写入同一字典结构（Phase 3 再细分 state / event）
+"""
+
+from dataclasses import dataclass
+
+_store: dict = {}   # table_id -> dict[row_id_str, row_dict]
+_job_seq = 0
+
+
+def reset():
+    """测试用：清空全局存储。"""
+    global _job_seq, _store
+    _store = {}
+    _job_seq = 0
+
+
+def _bucket(table_id: str) -> dict:
+    return _store.setdefault(table_id, {})
+
+
+def _next_job_id() -> str:
+    global _job_seq
+    _job_seq += 1
+    return f"mock-job-{_job_seq}"
+
+
+def _k(row_id) -> str:
+    return str(row_id)
+
+
+# ---------- L1 read ----------
+
+def get_row(table_id: str, row_id) -> dict:
+    return _bucket(table_id).get(_k(row_id))
+
+
+def batch_get_rows(table_id: str, row_ids) -> list:
+    bucket = _bucket(table_id)
+    return [bucket.get(_k(r)) for r in row_ids if _k(r) in bucket]
+
+
+def filter_rows(table_id: str, filters: str = "", order_by: str = "",
+                limit: int = 0, offset: int = 0) -> list:
+    rows = list(_bucket(table_id).values())
+    if offset:
+        rows = rows[offset:]
+    if limit:
+        rows = rows[:limit]
+    return rows
+
+
+def scan(table_id: str, by_column: str = "", range_start=None, range_end=None,
+         filters: str = "", columns_to_get=None):
+    for row in _bucket(table_id).values():
+        if columns_to_get:
+            yield {k: row.get(k) for k in columns_to_get}
+        else:
+            yield row
+
+
+# ---------- L1 write ----------
+
+def upsert_rows(table_id: str, rows: list, sync: bool = False) -> str:
+    bucket = _bucket(table_id)
+    for row in rows:
+        key = None
+        if isinstance(row, dict):
+            for k in ("row_id", "id", "block_id"):
+                if k in row:
+                    key = _k(row[k])
+                    break
+        if key is None:
+            key = _k(len(bucket))
+        existing = bucket.get(key, {})
+        if isinstance(row, dict):
+            existing.update(row)
+        bucket[key] = existing
+    return _next_job_id()
+
+
+def delete_rows(table_id: str, row_ids, sync: bool = False) -> str:
+    bucket = _bucket(table_id)
+    for r in row_ids:
+        bucket.pop(_k(r), None)
+    return _next_job_id()
+
+
+# ---------- L2 read ----------
+
+def get_event(table_id: str, event_id, current_block=None) -> dict:
+    return _bucket(table_id).get(_k(event_id))
+
+
+def get_state(table_id: str, state_id, current_block=None) -> dict:
+    return _bucket(table_id).get(_k(state_id))
+
+
+def get_block_rows(table_id: str, block) -> list:
+    block_id = block.id if hasattr(block, "id") else str(block)
+    bucket = _bucket(table_id)
+    return [r for r in bucket.values() if r.get("block_id") == block_id]
+
+
+# ---------- L2 write ----------
+
+def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
+    block_id = block.id if hasattr(block, "id") else str(block)
+    height = block.height if hasattr(block, "height") else None
+    timestamp = block.timestamp if hasattr(block, "timestamp") else None
+    bucket = _bucket(table_id)
+    for row in rows:
+        if isinstance(row, dict):
+            row = {**row, "block_id": block_id, "block_height": height,
+                   "block_timestamp": timestamp}
+            key = _k(row.get("row_id") or row.get("id") or len(bucket))
+            bucket[key] = row
+    return _next_job_id()

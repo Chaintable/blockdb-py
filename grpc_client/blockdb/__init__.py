@@ -1,0 +1,92 @@
+"""blockdb client dispatcher.
+
+上层（blockdb 包）直接 `from grpc_client.blockdb import get_row` 等，
+本模块根据 grpc_client.mode.is_mock() 路由到 real / mock 实现。
+"""
+
+import importlib as _importlib
+
+from grpc_client import mode as _mode
+from grpc_client.blockdb import table_mock as _mock_table
+from grpc_client.blockdb import subscribe_mock as _mock_sub
+
+_real_table = None
+_real_sub = None
+
+
+def _table():
+    global _real_table
+    if _mode.is_mock():
+        return _mock_table
+    if _real_table is None:
+        _real_table = _importlib.import_module("grpc_client.blockdb.table")
+    return _real_table
+
+
+def _sub():
+    global _real_sub
+    if _mode.is_mock():
+        return _mock_sub
+    if _real_sub is None:
+        _real_sub = _importlib.import_module("grpc_client.blockdb.subscribe")
+    return _real_sub
+
+
+# ---------- L1 read ----------
+
+def get_row(table_id, row_id):
+    return _table().get_row(table_id, row_id)
+
+
+def batch_get_rows(table_id, row_ids):
+    return _table().batch_get_rows(table_id, row_ids)
+
+
+def filter_rows(table_id, filters="", order_by="", limit=0, offset=0):
+    return _table().filter_rows(table_id, filters, order_by, limit, offset)
+
+
+def scan(table_id, by_column="", range_start=None, range_end=None,
+         filters="", columns_to_get=None):
+    return _table().scan(table_id, by_column, range_start, range_end,
+                         filters, columns_to_get)
+
+
+# ---------- L1 write ----------
+
+def upsert_rows(table_id, rows, sync=False):
+    return _table().upsert_rows(table_id, rows, sync)
+
+
+def delete_rows(table_id, row_ids, sync=False):
+    return _table().delete_rows(table_id, row_ids, sync)
+
+
+# ---------- L2 read ----------
+
+def get_event(table_id, event_id, current_block=None):
+    return _table().get_event(table_id, event_id, current_block)
+
+
+def get_state(table_id, state_id, current_block=None):
+    return _table().get_state(table_id, state_id, current_block)
+
+
+def get_block_rows(table_id, block):
+    return _table().get_block_rows(table_id, block)
+
+
+# ---------- L2 write ----------
+
+def upsert_block(table_id, block, rows, sync=False):
+    return _table().upsert_block(table_id, block, rows, sync)
+
+
+# ---------- Subscribe ----------
+
+def subscribe_l1(tables, start_at=None):
+    return _sub().subscribe_l1(tables, start_at)
+
+
+def subscribe_l2(tables, start_at=None):
+    return _sub().subscribe_l2(tables, start_at)
