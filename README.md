@@ -9,7 +9,7 @@ ChainTable blockDB Python SDK —— 数据层。
 ## 安装
 
 ```bash
-pip install blockdb-py
+pip install git+https://github.com/Chaintable/blockdb-py.git@main
 ```
 
 ## 快速上手
