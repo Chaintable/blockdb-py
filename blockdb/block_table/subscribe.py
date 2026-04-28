@@ -16,7 +16,7 @@
 做对齐判断；`created_at` 作为重连游标是 Subscribe 内部状态，不对外 yield。
 """
 
-from grpc_client import blockdb as _client
+from blockdb._grpc_client import blockdb as _client
 from blockdb.block_table.block import Block
 
 

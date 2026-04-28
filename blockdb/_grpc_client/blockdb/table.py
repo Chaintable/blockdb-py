@@ -4,7 +4,7 @@
 Phase 4 会把 LogicalType 接入 ResultSet 反序列化（目前按 Value oneof 朴素还原）。
 """
 
-import grpc_client  # noqa: F401  # 注入 pb2 path
+import blockdb._grpc_client as grpc_client  # noqa: F401  # 注入 pb2 path
 
 import common_pb2  # noqa: E402
 import l1_pb2  # noqa: E402
@@ -12,8 +12,8 @@ import l1_pb2_grpc  # noqa: E402
 import l2_pb2  # noqa: E402
 import l2_pb2_grpc  # noqa: E402
 
-from grpc_client import connection  # noqa: E402
-from grpc_client.blockdb import _serde  # noqa: E402
+from blockdb._grpc_client import connection  # noqa: E402
+from blockdb._grpc_client.blockdb import _serde  # noqa: E402
 
 
 def _channel():

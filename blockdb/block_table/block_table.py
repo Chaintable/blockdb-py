@@ -3,7 +3,7 @@
 薄包装：delegate 到 `grpc_client.blockdb`。
 """
 
-from grpc_client import blockdb as _client
+from blockdb._grpc_client import blockdb as _client
 
 
 class BlockTable:

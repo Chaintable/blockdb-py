@@ -4,7 +4,7 @@
 保持 grpc_client 层不感知上层语义。
 """
 
-from grpc_client import blockdb as _client
+from blockdb._grpc_client import blockdb as _client
 
 
 class Table:

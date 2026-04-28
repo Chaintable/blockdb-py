@@ -5,7 +5,7 @@ ResultSet deserialization uses LogicalType to restore the correct Python type pe
 
 
 def _import_pb2():
-    import grpc_client  # noqa: F401  # 保证 pb2 path 注入
+    import blockdb._grpc_client as grpc_client  # noqa: F401  # 保证 pb2 path 注入
     import common_pb2
     return common_pb2
 

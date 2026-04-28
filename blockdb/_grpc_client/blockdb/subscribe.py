@@ -7,16 +7,16 @@ Phase 1 不实现重连和游标推进——异常直接冒出去，由上层 bl
 加重连与 start_at 推进。
 """
 
-import grpc_client  # noqa: F401
+import blockdb._grpc_client as grpc_client  # noqa: F401
 
 import l1_pb2  # noqa: E402
 import l1_pb2_grpc  # noqa: E402
 import l2_pb2  # noqa: E402
 import l2_pb2_grpc  # noqa: E402
 
-from grpc_client import connection  # noqa: E402
-from grpc_client.blockdb import _serde  # noqa: E402
-from grpc_client.blockdb.events import L1Event, L2Event, BlockData  # noqa: E402
+from blockdb._grpc_client import connection  # noqa: E402
+from blockdb._grpc_client.blockdb import _serde  # noqa: E402
+from blockdb._grpc_client.blockdb.events import L1Event, L2Event, BlockData  # noqa: E402
 
 
 def subscribe_l1(tables, start_at=None):

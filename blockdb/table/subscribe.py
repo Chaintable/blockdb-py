@@ -15,7 +15,7 @@
 from dataclasses import dataclass, field
 from typing import List
 
-from grpc_client import blockdb as _client
+from blockdb._grpc_client import blockdb as _client
 
 
 @dataclass

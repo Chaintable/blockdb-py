@@ -8,7 +8,7 @@
 import time
 from collections import deque
 
-from grpc_client.blockdb.events import L1Event, L2Event, BlockData
+from blockdb._grpc_client.blockdb.events import L1Event, L2Event, BlockData
 
 _l1_queue = deque()
 _l2_queue = deque()
