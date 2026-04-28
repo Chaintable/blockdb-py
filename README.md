@@ -1,23 +1,25 @@
 # blockdb-py
 
-blockDB Python SDK — 数据层（v1）。
+ChainTable blockDB Python SDK —— 数据层。
 
-## 包结构
+## 包
 
-- `blockdb/` —— 用户 API：`Table` / `BlockTable` / `Block` / `Aligned` / `Column` / `filter` / `LogicalType` / `table.Subscribe` / `block_table.Subscribe`
-- `grpc_client/` —— blockDB gRPC client，mock + real 双实现，按 `BLOCKDB_CLIENT_MODE=mock` 或 `grpc_client.mode.set_mock(True)` 切换
+- `blockdb/` —— 用户 API：`Table` / `BlockTable` / `Block` / `Aligned` / `Column` / `filter` / `LogicalType` / `Subscribe`（L1 / L2）
 
-## 开发
+## 安装
 
 ```bash
-make proto                         # 生成 pb2 / pb2_grpc 到 grpc_client/proto/_generated/
-python -m pytest test/             # mock 模式 smoke test
+pip install blockdb-py
 ```
 
-## 切换 mock / real
+## 快速上手
 
 ```python
-from grpc_client import mode
-mode.set_mock(True)   # 走 in-memory mock
-mode.set_mock(False)  # 走 real gRPC（需配置 BLOCKDB_ENDPOINT）
+from blockdb import BlockTable, Aligned
+from blockdb.block_table import Subscribe
+
+t = BlockTable("ethereum.trace")
+sub = Subscribe(tables=[t])
+for _, block in sub.listen():
+    ...   # block.id / block.height / block.timestamp
 ```
