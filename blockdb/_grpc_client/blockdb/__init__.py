@@ -1,0 +1,145 @@
+"""blockdb client dispatcher.
+
+上层（blockdb 包）直接 `from blockdb._grpc_client.blockdb import get_row` 等，
+本模块根据 grpc_client.mode.is_mock() 路由到 real / mock 实现。
+"""
+
+import importlib as _importlib
+
+from blockdb._grpc_client import mode as _mode
+from blockdb._grpc_client.blockdb import table_mock as _mock_table
+from blockdb._grpc_client.blockdb import subscribe_mock as _mock_sub
+
+_real_table = None
+_real_sub = None
+_real_meta = None
+
+
+def _table():
+    global _real_table
+    if _mode.is_mock():
+        return _mock_table
+    if _real_table is None:
+        _real_table = _importlib.import_module("blockdb._grpc_client.blockdb.table")
+    return _real_table
+
+
+def _sub():
+    global _real_sub
+    if _mode.is_mock():
+        return _mock_sub
+    if _real_sub is None:
+        _real_sub = _importlib.import_module("blockdb._grpc_client.blockdb.subscribe")
+    return _real_sub
+
+
+def _meta():
+    """Meta 暂不提供 mock；mock 模式下直接报错。"""
+    global _real_meta
+    if _mode.is_mock():
+        raise NotImplementedError("blockdb meta mock not implemented yet")
+    if _real_meta is None:
+        _real_meta = _importlib.import_module("blockdb._grpc_client.blockdb.meta")
+    return _real_meta
+
+
+# ---------- L1 read ----------
+
+def get_row(table_id, row_id):
+    return _table().get_row(table_id, row_id)
+
+
+def batch_get_rows(table_id, row_ids):
+    return _table().batch_get_rows(table_id, row_ids)
+
+
+def filter_rows(table_id, filters="", order_by="", limit=0, offset=0):
+    return _table().filter_rows(table_id, filters, order_by, limit, offset)
+
+
+def scan(table_id, by_column="", range_start=None, range_end=None,
+         filters="", columns_to_get=None):
+    return _table().scan(table_id, by_column, range_start, range_end,
+                         filters, columns_to_get)
+
+
+# ---------- L1 write ----------
+
+def upsert_rows(table_id, rows, sync=False):
+    return _table().upsert_rows(table_id, rows, sync)
+
+
+def delete_rows(table_id, row_ids, sync=False):
+    return _table().delete_rows(table_id, row_ids, sync)
+
+
+# ---------- L2 read ----------
+
+def get_event(table_id, event_id, current_block=None):
+    return _table().get_event(table_id, event_id, current_block)
+
+
+def get_state(table_id, state_id, current_block=None):
+    return _table().get_state(table_id, state_id, current_block)
+
+
+def get_block_rows(table_id, block):
+    return _table().get_block_rows(table_id, block)
+
+
+# ---------- L2 write ----------
+
+def upsert_block(table_id, block, rows, sync=False):
+    return _table().upsert_block(table_id, block, rows, sync)
+
+
+# ---------- Subscribe ----------
+
+def subscribe_l1(tables, start_at=None):
+    return _sub().subscribe_l1(tables, start_at)
+
+
+def subscribe_l2(tables, start_at=None):
+    return _sub().subscribe_l2(tables, start_at)
+
+
+# ---------- Meta ----------
+
+def get_table(table_id):
+    return _meta().get_table(table_id)
+
+
+def create_table(table_id, type=""):
+    return _meta().create_table(table_id, type)
+
+
+def save_table(table_id, columns=None, indexes=None):
+    return _meta().save_table(table_id, columns, indexes)
+
+
+def drop_table(table_id):
+    return _meta().drop_table(table_id)
+
+
+def list_table(regex=".*", type=""):
+    return _meta().list_table(regex, type)
+
+
+def get_block_table(table_id):
+    return _meta().get_block_table(table_id)
+
+
+def create_block_table(table_id, type="", chain_id=""):
+    return _meta().create_block_table(table_id, type, chain_id)
+
+
+def save_block_table(table_id, columns=None, indexes=None):
+    return _meta().save_block_table(table_id, columns, indexes)
+
+
+def drop_block_table(table_id):
+    return _meta().drop_block_table(table_id)
+
+
+def list_block_tables(regex=".*", type=""):
+    return _meta().list_block_tables(regex, type)

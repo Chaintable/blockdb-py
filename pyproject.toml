@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "blockdb-py"
+version = "0.1.0.dev0"
+description = "ChainTable blockDB Python SDK"
+readme = "README.md"
+license = { text = "MIT" }
+keywords = ["blockchain", "chaintable", "blockdb"]
+requires-python = ">=3.8"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+dependencies = [
+    "grpcio>=1.50",
+    "protobuf>=4.21",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["blockdb", "blockdb.*"]
+exclude = ["test*", "dev*"]

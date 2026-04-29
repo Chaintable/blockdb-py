@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+package meta.block.v1;
+
+option go_package = "github.com/Chaintable/blockdb/proto/meta/block/v1;blockmetav1";
+
+// ---------- BlockMetaService (port 15152) ----------
+
+service BlockMetaService {
+  rpc GetBlockTable(GetBlockTableRequest) returns (GetBlockTableResponse);
+  rpc CreateBlockTable(CreateBlockTableRequest) returns (CreateBlockTableResponse);
+  rpc SaveBlockTable(SaveBlockTableRequest) returns (SaveBlockTableResponse);
+  rpc DropBlockTable(DropBlockTableRequest) returns (DropBlockTableResponse);
+  rpc ListBlockTables(ListBlockTablesRequest) returns (ListBlockTablesResponse);
+}
+
+message BlockTable {
+  string id = 1;
+  string type = 2;
+  string chain_id = 3;
+}
+
+message BlockColumn {
+  string table_id = 1;
+  string name = 2;
+  string type = 3;
+  string id = 4;
+}
+
+message BlockIndex {
+  string table_id = 1;
+  repeated string columns = 2;
+  string id = 3;
+}
+
+message BlockTableMetadata {
+  BlockTable block_table = 1;
+  repeated BlockColumn block_columns = 2;
+  repeated BlockIndex block_indexes = 3;
+  repeated string derived_tables = 4;
+}
+
+message GetBlockTableRequest {
+  string table_id = 1;
+}
+
+message GetBlockTableResponse {
+  BlockTableMetadata block_table_metadata = 1;
+}
+
+message CreateBlockTableRequest {
+  string table_id = 1;
+  string type = 2;
+  string chain_id = 3;
+}
+
+message CreateBlockTableResponse {}
+
+message SaveBlockTableRequest {
+  string table_id = 1;
+  repeated BlockColumn columns = 2;
+  repeated BlockIndex indexes = 3;
+}
+
+message SaveBlockTableResponse {}
+
+message DropBlockTableRequest {
+  string table_id = 1;
+}
+
+message DropBlockTableResponse {}
+
+message ListBlockTablesRequest {
+  string regex = 1;
+  string type = 2;
+}
+
+message ListBlockTablesResponse {
+  repeated BlockTable tables = 1;
+}

@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package blockdb.v1;
+
+option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
+
+// Value 表示一个动态类型的列值。NULL = oneof 未设置。
+message Value {
+  oneof kind {
+    string string_value = 1;   // STRING / HASH / ADDRESS / TEXT / UINT256 / DECIMAL / TIMESTAMP / DATE / TOKENID / TXID / BLOCKID / CHAINID / LOGO / DATASET / LIST / DICT / JSON
+    int64  int_value    = 2;   // BIGINT / BLOCKHEIGHT
+    double double_value = 3;   // DOUBLE
+    bool   bool_value   = 4;   // BOOLEAN
+    bytes  bytes_value  = 5;   // 预留
+  }
+}
+
+message ColumnMeta {
+  string name = 1;
+  string logical_type = 2;
+}
+
+message Row {
+  repeated Value values = 1;
+}
+
+message ResultSet {
+  repeated ColumnMeta columns = 1;
+  repeated Row rows = 2;
+}
+
+message WriteRow {
+  map<string, Value> fields = 1;
+}
+
+message Block {
+  string block_id = 1;
+  int64 height = 2;
+  int64 timestamp = 3;
+}
+
+message WriteResult {
+  int64 affected_rows = 1;
+  string job_id = 2;
+}
+
+message BizError {
+  string code = 1;
+  string msg = 2;
+}

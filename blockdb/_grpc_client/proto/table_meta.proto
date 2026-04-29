@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+package meta.v1;
+
+option go_package = "github.com/Chaintable/blockdb/proto/meta/v1;metav1";
+
+// ---------- TableMetaService (port 15151) ----------
+
+service TableMetaService {
+  rpc GetTable(GetTableRequest) returns (GetTableResponse);
+  rpc CreateTable(CreateTableRequest) returns (CreateTableResponse);
+  rpc SaveTable(SaveTableRequest) returns (SaveTableResponse);
+  rpc DropTable(DropTableRequest) returns (DropTableResponse);
+  rpc ListTable(ListTableRequest) returns (ListTableResponse);
+}
+
+message Table {
+  string id = 1;
+  string db_location = 2;
+  string type = 3;
+  int64 table_rows = 4;
+  int64 table_size = 5;
+}
+
+message Column {
+  string table_id = 1;
+  string name = 2;
+  string type = 3;
+  string id = 4;
+}
+
+message Index {
+  string table_id = 1;
+  repeated string columns = 2;
+  string id = 3;
+}
+
+message TableMetadata {
+  Table table = 1;
+  repeated Column columns = 2;
+  repeated Index indexes = 3;
+}
+
+message GetTableRequest {
+  string table_id = 1;
+}
+
+message GetTableResponse {
+  TableMetadata table_metadata = 1;
+}
+
+message CreateTableRequest {
+  string table_id = 1;
+  string type = 2;
+}
+
+message CreateTableResponse {}
+
+message SaveTableRequest {
+  string table_id = 1;
+  repeated Column columns = 2;
+  repeated Index indexes = 3;
+}
+
+message SaveTableResponse {}
+
+message DropTableRequest {
+  string table_id = 1;
+}
+
+message DropTableResponse {}
+
+message ListTableRequest {
+  string regex = 1;
+  string type = 2;
+}
+
+message ListTableResponse {
+  repeated Table tables = 1;
+}
