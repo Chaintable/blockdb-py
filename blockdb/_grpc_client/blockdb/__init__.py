@@ -12,6 +12,7 @@ from blockdb._grpc_client.blockdb import subscribe_mock as _mock_sub
 
 _real_table = None
 _real_sub = None
+_real_meta = None
 
 
 def _table():
@@ -30,6 +31,16 @@ def _sub():
     if _real_sub is None:
         _real_sub = _importlib.import_module("blockdb._grpc_client.blockdb.subscribe")
     return _real_sub
+
+
+def _meta():
+    """Meta 暂不提供 mock；mock 模式下直接报错。"""
+    global _real_meta
+    if _mode.is_mock():
+        raise NotImplementedError("blockdb meta mock not implemented yet")
+    if _real_meta is None:
+        _real_meta = _importlib.import_module("blockdb._grpc_client.blockdb.meta")
+    return _real_meta
 
 
 # ---------- L1 read ----------
@@ -90,3 +101,45 @@ def subscribe_l1(tables, start_at=None):
 
 def subscribe_l2(tables, start_at=None):
     return _sub().subscribe_l2(tables, start_at)
+
+
+# ---------- Meta ----------
+
+def get_table(table_id):
+    return _meta().get_table(table_id)
+
+
+def create_table(table_id, type=""):
+    return _meta().create_table(table_id, type)
+
+
+def save_table(table_id, columns=None, indexes=None):
+    return _meta().save_table(table_id, columns, indexes)
+
+
+def drop_table(table_id):
+    return _meta().drop_table(table_id)
+
+
+def list_table(regex=".*", type=""):
+    return _meta().list_table(regex, type)
+
+
+def get_block_table(table_id):
+    return _meta().get_block_table(table_id)
+
+
+def create_block_table(table_id, type="", chain_id=""):
+    return _meta().create_block_table(table_id, type, chain_id)
+
+
+def save_block_table(table_id, columns=None, indexes=None):
+    return _meta().save_block_table(table_id, columns, indexes)
+
+
+def drop_block_table(table_id):
+    return _meta().drop_block_table(table_id)
+
+
+def list_block_tables(regex=".*", type=""):
+    return _meta().list_block_tables(regex, type)

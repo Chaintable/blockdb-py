@@ -25,8 +25,8 @@ if _version_not_supported:
     )
 
 
-class L2ReadServiceStub(object):
-    """---------- L2ReadService ----------
+class BlockReadServiceStub(object):
+    """---------- BlockReadService (port 8011) ----------
 
     """
 
@@ -37,19 +37,19 @@ class L2ReadServiceStub(object):
             channel: A grpc.Channel.
         """
         self.GetEvent = channel.unary_unary(
-                '/blockdb.v1.L2ReadService/GetEvent',
+                '/blockdb.v1.BlockReadService/GetEvent',
                 request_serializer=l2__pb2.GetEventRequest.SerializeToString,
                 response_deserializer=l2__pb2.GetEventResponse.FromString,
                 _registered_method=True)
         self.GetState = channel.unary_unary(
-                '/blockdb.v1.L2ReadService/GetState',
+                '/blockdb.v1.BlockReadService/GetState',
                 request_serializer=l2__pb2.GetStateRequest.SerializeToString,
                 response_deserializer=l2__pb2.GetStateResponse.FromString,
                 _registered_method=True)
 
 
-class L2ReadServiceServicer(object):
-    """---------- L2ReadService ----------
+class BlockReadServiceServicer(object):
+    """---------- BlockReadService (port 8011) ----------
 
     """
 
@@ -66,7 +66,7 @@ class L2ReadServiceServicer(object):
         raise NotImplementedError('Method not implemented!')
 
 
-def add_L2ReadServiceServicer_to_server(servicer, server):
+def add_BlockReadServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'GetEvent': grpc.unary_unary_rpc_method_handler(
                     servicer.GetEvent,
@@ -80,14 +80,14 @@ def add_L2ReadServiceServicer_to_server(servicer, server):
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
-            'blockdb.v1.L2ReadService', rpc_method_handlers)
+            'blockdb.v1.BlockReadService', rpc_method_handlers)
     server.add_generic_rpc_handlers((generic_handler,))
-    server.add_registered_method_handlers('blockdb.v1.L2ReadService', rpc_method_handlers)
+    server.add_registered_method_handlers('blockdb.v1.BlockReadService', rpc_method_handlers)
 
 
  # This class is part of an EXPERIMENTAL API.
-class L2ReadService(object):
-    """---------- L2ReadService ----------
+class BlockReadService(object):
+    """---------- BlockReadService (port 8011) ----------
 
     """
 
@@ -105,7 +105,7 @@ class L2ReadService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/blockdb.v1.L2ReadService/GetEvent',
+            '/blockdb.v1.BlockReadService/GetEvent',
             l2__pb2.GetEventRequest.SerializeToString,
             l2__pb2.GetEventResponse.FromString,
             options,
@@ -132,7 +132,7 @@ class L2ReadService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/blockdb.v1.L2ReadService/GetState',
+            '/blockdb.v1.BlockReadService/GetState',
             l2__pb2.GetStateRequest.SerializeToString,
             l2__pb2.GetStateResponse.FromString,
             options,
@@ -146,8 +146,8 @@ class L2ReadService(object):
             _registered_method=True)
 
 
-class L2WriteServiceStub(object):
-    """---------- L2WriteService ----------
+class BlockWriteServiceStub(object):
+    """---------- BlockWriteService (port 19302) ----------
 
     """
 
@@ -158,14 +158,14 @@ class L2WriteServiceStub(object):
             channel: A grpc.Channel.
         """
         self.UpsertBlock = channel.unary_unary(
-                '/blockdb.v1.L2WriteService/UpsertBlock',
+                '/blockdb.v1.BlockWriteService/UpsertBlock',
                 request_serializer=l2__pb2.UpsertBlockRequest.SerializeToString,
                 response_deserializer=l2__pb2.UpsertBlockResponse.FromString,
                 _registered_method=True)
 
 
-class L2WriteServiceServicer(object):
-    """---------- L2WriteService ----------
+class BlockWriteServiceServicer(object):
+    """---------- BlockWriteService (port 19302) ----------
 
     """
 
@@ -176,7 +176,7 @@ class L2WriteServiceServicer(object):
         raise NotImplementedError('Method not implemented!')
 
 
-def add_L2WriteServiceServicer_to_server(servicer, server):
+def add_BlockWriteServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'UpsertBlock': grpc.unary_unary_rpc_method_handler(
                     servicer.UpsertBlock,
@@ -185,14 +185,14 @@ def add_L2WriteServiceServicer_to_server(servicer, server):
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
-            'blockdb.v1.L2WriteService', rpc_method_handlers)
+            'blockdb.v1.BlockWriteService', rpc_method_handlers)
     server.add_generic_rpc_handlers((generic_handler,))
-    server.add_registered_method_handlers('blockdb.v1.L2WriteService', rpc_method_handlers)
+    server.add_registered_method_handlers('blockdb.v1.BlockWriteService', rpc_method_handlers)
 
 
  # This class is part of an EXPERIMENTAL API.
-class L2WriteService(object):
-    """---------- L2WriteService ----------
+class BlockWriteService(object):
+    """---------- BlockWriteService (port 19302) ----------
 
     """
 
@@ -210,7 +210,7 @@ class L2WriteService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/blockdb.v1.L2WriteService/UpsertBlock',
+            '/blockdb.v1.BlockWriteService/UpsertBlock',
             l2__pb2.UpsertBlockRequest.SerializeToString,
             l2__pb2.UpsertBlockResponse.FromString,
             options,
@@ -225,7 +225,7 @@ class L2WriteService(object):
 
 
 class L2BlockReadServiceStub(object):
-    """---------- L2BlockReadService ----------
+    """---------- L2BlockReadService (port 8012) ----------
 
     """
 
@@ -243,7 +243,7 @@ class L2BlockReadServiceStub(object):
 
 
 class L2BlockReadServiceServicer(object):
-    """---------- L2BlockReadService ----------
+    """---------- L2BlockReadService (port 8012) ----------
 
     """
 
@@ -270,7 +270,7 @@ def add_L2BlockReadServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class L2BlockReadService(object):
-    """---------- L2BlockReadService ----------
+    """---------- L2BlockReadService (port 8012) ----------
 
     """
 
@@ -302,8 +302,8 @@ class L2BlockReadService(object):
             _registered_method=True)
 
 
-class L2SubscribeServiceStub(object):
-    """---------- L2SubscribeService ----------
+class BlockSubscribeServiceStub(object):
+    """---------- BlockSubscribeService (port 19303) ----------
 
     """
 
@@ -314,14 +314,14 @@ class L2SubscribeServiceStub(object):
             channel: A grpc.Channel.
         """
         self.Subscribe = channel.unary_stream(
-                '/blockdb.v1.L2SubscribeService/Subscribe',
-                request_serializer=l2__pb2.L2SubscribeRequest.SerializeToString,
-                response_deserializer=l2__pb2.L2SubscribeEvent.FromString,
+                '/blockdb.v1.BlockSubscribeService/Subscribe',
+                request_serializer=l2__pb2.BlockSubscribeRequest.SerializeToString,
+                response_deserializer=l2__pb2.BlockSubscribeEvent.FromString,
                 _registered_method=True)
 
 
-class L2SubscribeServiceServicer(object):
-    """---------- L2SubscribeService ----------
+class BlockSubscribeServiceServicer(object):
+    """---------- BlockSubscribeService (port 19303) ----------
 
     """
 
@@ -332,23 +332,23 @@ class L2SubscribeServiceServicer(object):
         raise NotImplementedError('Method not implemented!')
 
 
-def add_L2SubscribeServiceServicer_to_server(servicer, server):
+def add_BlockSubscribeServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'Subscribe': grpc.unary_stream_rpc_method_handler(
                     servicer.Subscribe,
-                    request_deserializer=l2__pb2.L2SubscribeRequest.FromString,
-                    response_serializer=l2__pb2.L2SubscribeEvent.SerializeToString,
+                    request_deserializer=l2__pb2.BlockSubscribeRequest.FromString,
+                    response_serializer=l2__pb2.BlockSubscribeEvent.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
-            'blockdb.v1.L2SubscribeService', rpc_method_handlers)
+            'blockdb.v1.BlockSubscribeService', rpc_method_handlers)
     server.add_generic_rpc_handlers((generic_handler,))
-    server.add_registered_method_handlers('blockdb.v1.L2SubscribeService', rpc_method_handlers)
+    server.add_registered_method_handlers('blockdb.v1.BlockSubscribeService', rpc_method_handlers)
 
 
  # This class is part of an EXPERIMENTAL API.
-class L2SubscribeService(object):
-    """---------- L2SubscribeService ----------
+class BlockSubscribeService(object):
+    """---------- BlockSubscribeService (port 19303) ----------
 
     """
 
@@ -366,9 +366,9 @@ class L2SubscribeService(object):
         return grpc.experimental.unary_stream(
             request,
             target,
-            '/blockdb.v1.L2SubscribeService/Subscribe',
-            l2__pb2.L2SubscribeRequest.SerializeToString,
-            l2__pb2.L2SubscribeEvent.FromString,
+            '/blockdb.v1.BlockSubscribeService/Subscribe',
+            l2__pb2.BlockSubscribeRequest.SerializeToString,
+            l2__pb2.BlockSubscribeEvent.FromString,
             options,
             channel_credentials,
             insecure,

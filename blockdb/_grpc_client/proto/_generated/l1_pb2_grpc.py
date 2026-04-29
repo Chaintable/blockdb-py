@@ -26,7 +26,7 @@ if _version_not_supported:
 
 
 class TableReadServiceStub(object):
-    """---------- L1ReadService ----------
+    """---------- TableReadService (port 8009) ----------
 
     """
 
@@ -54,7 +54,7 @@ class TableReadServiceStub(object):
 
 
 class TableReadServiceServicer(object):
-    """---------- L1ReadService ----------
+    """---------- TableReadService (port 8009) ----------
 
     """
 
@@ -103,7 +103,7 @@ def add_TableReadServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class TableReadService(object):
-    """---------- L1ReadService ----------
+    """---------- TableReadService (port 8009) ----------
 
     """
 
@@ -189,8 +189,8 @@ class TableReadService(object):
             _registered_method=True)
 
 
-class L1WriteServiceStub(object):
-    """---------- L1WriteService ----------
+class TableWriteServiceStub(object):
+    """---------- TableWriteService (port 8010) ----------
 
     """
 
@@ -201,19 +201,19 @@ class L1WriteServiceStub(object):
             channel: A grpc.Channel.
         """
         self.UpsertRows = channel.unary_unary(
-                '/blockdb.v1.L1WriteService/UpsertRows',
+                '/blockdb.v1.TableWriteService/UpsertRows',
                 request_serializer=l1__pb2.UpsertRowsRequest.SerializeToString,
                 response_deserializer=l1__pb2.UpsertRowsResponse.FromString,
                 _registered_method=True)
         self.DeleteRows = channel.unary_unary(
-                '/blockdb.v1.L1WriteService/DeleteRows',
+                '/blockdb.v1.TableWriteService/DeleteRows',
                 request_serializer=l1__pb2.DeleteRowsRequest.SerializeToString,
                 response_deserializer=l1__pb2.DeleteRowsResponse.FromString,
                 _registered_method=True)
 
 
-class L1WriteServiceServicer(object):
-    """---------- L1WriteService ----------
+class TableWriteServiceServicer(object):
+    """---------- TableWriteService (port 8010) ----------
 
     """
 
@@ -230,7 +230,7 @@ class L1WriteServiceServicer(object):
         raise NotImplementedError('Method not implemented!')
 
 
-def add_L1WriteServiceServicer_to_server(servicer, server):
+def add_TableWriteServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'UpsertRows': grpc.unary_unary_rpc_method_handler(
                     servicer.UpsertRows,
@@ -244,14 +244,14 @@ def add_L1WriteServiceServicer_to_server(servicer, server):
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
-            'blockdb.v1.L1WriteService', rpc_method_handlers)
+            'blockdb.v1.TableWriteService', rpc_method_handlers)
     server.add_generic_rpc_handlers((generic_handler,))
-    server.add_registered_method_handlers('blockdb.v1.L1WriteService', rpc_method_handlers)
+    server.add_registered_method_handlers('blockdb.v1.TableWriteService', rpc_method_handlers)
 
 
  # This class is part of an EXPERIMENTAL API.
-class L1WriteService(object):
-    """---------- L1WriteService ----------
+class TableWriteService(object):
+    """---------- TableWriteService (port 8010) ----------
 
     """
 
@@ -269,7 +269,7 @@ class L1WriteService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/blockdb.v1.L1WriteService/UpsertRows',
+            '/blockdb.v1.TableWriteService/UpsertRows',
             l1__pb2.UpsertRowsRequest.SerializeToString,
             l1__pb2.UpsertRowsResponse.FromString,
             options,
@@ -296,7 +296,7 @@ class L1WriteService(object):
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/blockdb.v1.L1WriteService/DeleteRows',
+            '/blockdb.v1.TableWriteService/DeleteRows',
             l1__pb2.DeleteRowsRequest.SerializeToString,
             l1__pb2.DeleteRowsResponse.FromString,
             options,
@@ -310,8 +310,8 @@ class L1WriteService(object):
             _registered_method=True)
 
 
-class L1ScanServiceStub(object):
-    """---------- L1ScanService ----------
+class TableScanServiceStub(object):
+    """---------- TableScanService (proto 已定义，dev 暂未暴露端口) ----------
 
     """
 
@@ -322,14 +322,14 @@ class L1ScanServiceStub(object):
             channel: A grpc.Channel.
         """
         self.Scan = channel.unary_stream(
-                '/blockdb.v1.L1ScanService/Scan',
+                '/blockdb.v1.TableScanService/Scan',
                 request_serializer=l1__pb2.ScanRequest.SerializeToString,
                 response_deserializer=l1__pb2.ScanResponse.FromString,
                 _registered_method=True)
 
 
-class L1ScanServiceServicer(object):
-    """---------- L1ScanService ----------
+class TableScanServiceServicer(object):
+    """---------- TableScanService (proto 已定义，dev 暂未暴露端口) ----------
 
     """
 
@@ -340,7 +340,7 @@ class L1ScanServiceServicer(object):
         raise NotImplementedError('Method not implemented!')
 
 
-def add_L1ScanServiceServicer_to_server(servicer, server):
+def add_TableScanServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'Scan': grpc.unary_stream_rpc_method_handler(
                     servicer.Scan,
@@ -349,14 +349,14 @@ def add_L1ScanServiceServicer_to_server(servicer, server):
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
-            'blockdb.v1.L1ScanService', rpc_method_handlers)
+            'blockdb.v1.TableScanService', rpc_method_handlers)
     server.add_generic_rpc_handlers((generic_handler,))
-    server.add_registered_method_handlers('blockdb.v1.L1ScanService', rpc_method_handlers)
+    server.add_registered_method_handlers('blockdb.v1.TableScanService', rpc_method_handlers)
 
 
  # This class is part of an EXPERIMENTAL API.
-class L1ScanService(object):
-    """---------- L1ScanService ----------
+class TableScanService(object):
+    """---------- TableScanService (proto 已定义，dev 暂未暴露端口) ----------
 
     """
 
@@ -374,7 +374,7 @@ class L1ScanService(object):
         return grpc.experimental.unary_stream(
             request,
             target,
-            '/blockdb.v1.L1ScanService/Scan',
+            '/blockdb.v1.TableScanService/Scan',
             l1__pb2.ScanRequest.SerializeToString,
             l1__pb2.ScanResponse.FromString,
             options,
@@ -388,8 +388,8 @@ class L1ScanService(object):
             _registered_method=True)
 
 
-class L1SubscribeServiceStub(object):
-    """---------- L1SubscribeService ----------
+class TableSubscribeServiceStub(object):
+    """---------- TableSubscribeService (proto 已定义，dev 暂未暴露端口) ----------
 
     """
 
@@ -400,14 +400,14 @@ class L1SubscribeServiceStub(object):
             channel: A grpc.Channel.
         """
         self.Subscribe = channel.unary_stream(
-                '/blockdb.v1.L1SubscribeService/Subscribe',
-                request_serializer=l1__pb2.L1SubscribeRequest.SerializeToString,
-                response_deserializer=l1__pb2.L1SubscribeEvent.FromString,
+                '/blockdb.v1.TableSubscribeService/Subscribe',
+                request_serializer=l1__pb2.TableSubscribeRequest.SerializeToString,
+                response_deserializer=l1__pb2.TableSubscribeEvent.FromString,
                 _registered_method=True)
 
 
-class L1SubscribeServiceServicer(object):
-    """---------- L1SubscribeService ----------
+class TableSubscribeServiceServicer(object):
+    """---------- TableSubscribeService (proto 已定义，dev 暂未暴露端口) ----------
 
     """
 
@@ -418,23 +418,23 @@ class L1SubscribeServiceServicer(object):
         raise NotImplementedError('Method not implemented!')
 
 
-def add_L1SubscribeServiceServicer_to_server(servicer, server):
+def add_TableSubscribeServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'Subscribe': grpc.unary_stream_rpc_method_handler(
                     servicer.Subscribe,
-                    request_deserializer=l1__pb2.L1SubscribeRequest.FromString,
-                    response_serializer=l1__pb2.L1SubscribeEvent.SerializeToString,
+                    request_deserializer=l1__pb2.TableSubscribeRequest.FromString,
+                    response_serializer=l1__pb2.TableSubscribeEvent.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
-            'blockdb.v1.L1SubscribeService', rpc_method_handlers)
+            'blockdb.v1.TableSubscribeService', rpc_method_handlers)
     server.add_generic_rpc_handlers((generic_handler,))
-    server.add_registered_method_handlers('blockdb.v1.L1SubscribeService', rpc_method_handlers)
+    server.add_registered_method_handlers('blockdb.v1.TableSubscribeService', rpc_method_handlers)
 
 
  # This class is part of an EXPERIMENTAL API.
-class L1SubscribeService(object):
-    """---------- L1SubscribeService ----------
+class TableSubscribeService(object):
+    """---------- TableSubscribeService (proto 已定义，dev 暂未暴露端口) ----------
 
     """
 
@@ -452,9 +452,9 @@ class L1SubscribeService(object):
         return grpc.experimental.unary_stream(
             request,
             target,
-            '/blockdb.v1.L1SubscribeService/Subscribe',
-            l1__pb2.L1SubscribeRequest.SerializeToString,
-            l1__pb2.L1SubscribeEvent.FromString,
+            '/blockdb.v1.TableSubscribeService/Subscribe',
+            l1__pb2.TableSubscribeRequest.SerializeToString,
+            l1__pb2.TableSubscribeEvent.FromString,
             options,
             channel_credentials,
             insecure,

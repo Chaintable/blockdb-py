@@ -25,14 +25,14 @@ _sym_db = _symbol_database.Default()
 import common_pb2 as common__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x08l1.proto\x12\nblockdb.v1\x1a\x0c\x63ommon.proto\"D\n\rGetRowRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12!\n\x06row_id\x18\x02 \x01(\x0b\x32\x11.blockdb.v1.Value\"7\n\x0eGetRowResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"K\n\x13\x42\x61tchGetRowsRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\"\n\x07row_ids\x18\x02 \x03(\x0b\x32\x11.blockdb.v1.Value\"=\n\x14\x42\x61tchGetRowsResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"g\n\x11\x46ilterRowsRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0f\n\x07\x66ilters\x18\x02 \x01(\t\x12\x10\n\x08order_by\x18\x03 \x01(\t\x12\r\n\x05limit\x18\x04 \x01(\x03\x12\x0e\n\x06offset\x18\x05 \x01(\x03\";\n\x12\x46ilterRowsResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"e\n\x11UpsertRowsRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\"\n\x04rows\x18\x02 \x03(\x0b\x32\x14.blockdb.v1.WriteRow\x12\x11\n\x04sync\x18\x03 \x01(\x08H\x00\x88\x01\x01\x42\x07\n\x05_sync\"=\n\x12UpsertRowsResponse\x12\'\n\x06result\x18\x01 \x01(\x0b\x32\x17.blockdb.v1.WriteResult\"W\n\x11\x44\x65leteRowsRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\"\n\x07row_ids\x18\x02 \x03(\x0b\x32\x11.blockdb.v1.Value\x12\x0c\n\x04sync\x18\x03 \x01(\x08\"=\n\x12\x44\x65leteRowsResponse\x12\'\n\x06result\x18\x01 \x01(\x0b\x32\x17.blockdb.v1.WriteResult\"\xa9\x01\n\x0bScanRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x11\n\tby_column\x18\x02 \x01(\t\x12&\n\x0brange_start\x18\x03 \x01(\x0b\x32\x11.blockdb.v1.Value\x12$\n\trange_end\x18\x04 \x01(\x0b\x32\x11.blockdb.v1.Value\x12\x0f\n\x07\x66ilters\x18\x05 \x01(\t\x12\x16\n\x0e\x63olumns_to_get\x18\x06 \x03(\t\"5\n\x0cScanResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"@\n\x12L1SubscribeRequest\x12\x11\n\ttable_ids\x18\x01 \x03(\t\x12\x17\n\x0fstart_timestamp\x18\x02 \x01(\x03\"]\n\x10L1SubscribeEvent\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12#\n\x04rows\x18\x02 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\x12\x12\n\ncreated_at\x18\x03 \x01(\x03\x32\xf3\x01\n\x10TableReadService\x12?\n\x06GetRow\x12\x19.blockdb.v1.GetRowRequest\x1a\x1a.blockdb.v1.GetRowResponse\x12Q\n\x0c\x42\x61tchGetRows\x12\x1f.blockdb.v1.BatchGetRowsRequest\x1a .blockdb.v1.BatchGetRowsResponse\x12K\n\nFilterRows\x12\x1d.blockdb.v1.FilterRowsRequest\x1a\x1e.blockdb.v1.FilterRowsResponse2\xaa\x01\n\x0eL1WriteService\x12K\n\nUpsertRows\x12\x1d.blockdb.v1.UpsertRowsRequest\x1a\x1e.blockdb.v1.UpsertRowsResponse\x12K\n\nDeleteRows\x12\x1d.blockdb.v1.DeleteRowsRequest\x1a\x1e.blockdb.v1.DeleteRowsResponse2L\n\rL1ScanService\x12;\n\x04Scan\x12\x17.blockdb.v1.ScanRequest\x1a\x18.blockdb.v1.ScanResponse0\x01\x32\x61\n\x12L1SubscribeService\x12K\n\tSubscribe\x12\x1e.blockdb.v1.L1SubscribeRequest\x1a\x1c.blockdb.v1.L1SubscribeEvent0\x01\x42\x37Z5github.com/pingcap/tiproxy/proto/blockdb/v1;blockdbv1b\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x08l1.proto\x12\nblockdb.v1\x1a\x0c\x63ommon.proto\"D\n\rGetRowRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12!\n\x06row_id\x18\x02 \x01(\x0b\x32\x11.blockdb.v1.Value\"7\n\x0eGetRowResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"K\n\x13\x42\x61tchGetRowsRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\"\n\x07row_ids\x18\x02 \x03(\x0b\x32\x11.blockdb.v1.Value\"=\n\x14\x42\x61tchGetRowsResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"g\n\x11\x46ilterRowsRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0f\n\x07\x66ilters\x18\x02 \x01(\t\x12\x10\n\x08order_by\x18\x03 \x01(\t\x12\r\n\x05limit\x18\x04 \x01(\x03\x12\x0e\n\x06offset\x18\x05 \x01(\x03\";\n\x12\x46ilterRowsResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"W\n\x11UpsertRowsRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\"\n\x04rows\x18\x02 \x03(\x0b\x32\x14.blockdb.v1.WriteRow\x12\x0c\n\x04sync\x18\x03 \x01(\x08\"=\n\x12UpsertRowsResponse\x12\'\n\x06result\x18\x01 \x01(\x0b\x32\x17.blockdb.v1.WriteResult\"W\n\x11\x44\x65leteRowsRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\"\n\x07row_ids\x18\x02 \x03(\x0b\x32\x11.blockdb.v1.Value\x12\x0c\n\x04sync\x18\x03 \x01(\x08\"=\n\x12\x44\x65leteRowsResponse\x12\'\n\x06result\x18\x01 \x01(\x0b\x32\x17.blockdb.v1.WriteResult\"\xa9\x01\n\x0bScanRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x11\n\tby_column\x18\x02 \x01(\t\x12&\n\x0brange_start\x18\x03 \x01(\x0b\x32\x11.blockdb.v1.Value\x12$\n\trange_end\x18\x04 \x01(\x0b\x32\x11.blockdb.v1.Value\x12\x0f\n\x07\x66ilters\x18\x05 \x01(\t\x12\x16\n\x0e\x63olumns_to_get\x18\x06 \x03(\t\"5\n\x0cScanResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"C\n\x15TableSubscribeRequest\x12\x11\n\ttable_ids\x18\x01 \x03(\t\x12\x17\n\x0fstart_timestamp\x18\x02 \x01(\x03\"`\n\x13TableSubscribeEvent\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12#\n\x04rows\x18\x02 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\x12\x12\n\ncreated_at\x18\x03 \x01(\x03\x32\xf3\x01\n\x10TableReadService\x12?\n\x06GetRow\x12\x19.blockdb.v1.GetRowRequest\x1a\x1a.blockdb.v1.GetRowResponse\x12Q\n\x0c\x42\x61tchGetRows\x12\x1f.blockdb.v1.BatchGetRowsRequest\x1a .blockdb.v1.BatchGetRowsResponse\x12K\n\nFilterRows\x12\x1d.blockdb.v1.FilterRowsRequest\x1a\x1e.blockdb.v1.FilterRowsResponse2\xad\x01\n\x11TableWriteService\x12K\n\nUpsertRows\x12\x1d.blockdb.v1.UpsertRowsRequest\x1a\x1e.blockdb.v1.UpsertRowsResponse\x12K\n\nDeleteRows\x12\x1d.blockdb.v1.DeleteRowsRequest\x1a\x1e.blockdb.v1.DeleteRowsResponse2O\n\x10TableScanService\x12;\n\x04Scan\x12\x17.blockdb.v1.ScanRequest\x1a\x18.blockdb.v1.ScanResponse0\x01\x32j\n\x15TableSubscribeService\x12Q\n\tSubscribe\x12!.blockdb.v1.TableSubscribeRequest\x1a\x1f.blockdb.v1.TableSubscribeEvent0\x01\x42:Z8github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'l1_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
-  _globals['DESCRIPTOR']._serialized_options = b'Z5github.com/pingcap/tiproxy/proto/blockdb/v1;blockdbv1'
+  _globals['DESCRIPTOR']._serialized_options = b'Z8github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1'
   _globals['_GETROWREQUEST']._serialized_start=38
   _globals['_GETROWREQUEST']._serialized_end=106
   _globals['_GETROWRESPONSE']._serialized_start=108
@@ -46,27 +46,27 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_FILTERROWSRESPONSE']._serialized_start=410
   _globals['_FILTERROWSRESPONSE']._serialized_end=469
   _globals['_UPSERTROWSREQUEST']._serialized_start=471
-  _globals['_UPSERTROWSREQUEST']._serialized_end=572
-  _globals['_UPSERTROWSRESPONSE']._serialized_start=574
-  _globals['_UPSERTROWSRESPONSE']._serialized_end=635
-  _globals['_DELETEROWSREQUEST']._serialized_start=637
-  _globals['_DELETEROWSREQUEST']._serialized_end=724
-  _globals['_DELETEROWSRESPONSE']._serialized_start=726
-  _globals['_DELETEROWSRESPONSE']._serialized_end=787
-  _globals['_SCANREQUEST']._serialized_start=790
-  _globals['_SCANREQUEST']._serialized_end=959
-  _globals['_SCANRESPONSE']._serialized_start=961
-  _globals['_SCANRESPONSE']._serialized_end=1014
-  _globals['_L1SUBSCRIBEREQUEST']._serialized_start=1016
-  _globals['_L1SUBSCRIBEREQUEST']._serialized_end=1080
-  _globals['_L1SUBSCRIBEEVENT']._serialized_start=1082
-  _globals['_L1SUBSCRIBEEVENT']._serialized_end=1175
-  _globals['_TABLEREADSERVICE']._serialized_start=1178
-  _globals['_TABLEREADSERVICE']._serialized_end=1421
-  _globals['_L1WRITESERVICE']._serialized_start=1424
-  _globals['_L1WRITESERVICE']._serialized_end=1594
-  _globals['_L1SCANSERVICE']._serialized_start=1596
-  _globals['_L1SCANSERVICE']._serialized_end=1672
-  _globals['_L1SUBSCRIBESERVICE']._serialized_start=1674
-  _globals['_L1SUBSCRIBESERVICE']._serialized_end=1771
+  _globals['_UPSERTROWSREQUEST']._serialized_end=558
+  _globals['_UPSERTROWSRESPONSE']._serialized_start=560
+  _globals['_UPSERTROWSRESPONSE']._serialized_end=621
+  _globals['_DELETEROWSREQUEST']._serialized_start=623
+  _globals['_DELETEROWSREQUEST']._serialized_end=710
+  _globals['_DELETEROWSRESPONSE']._serialized_start=712
+  _globals['_DELETEROWSRESPONSE']._serialized_end=773
+  _globals['_SCANREQUEST']._serialized_start=776
+  _globals['_SCANREQUEST']._serialized_end=945
+  _globals['_SCANRESPONSE']._serialized_start=947
+  _globals['_SCANRESPONSE']._serialized_end=1000
+  _globals['_TABLESUBSCRIBEREQUEST']._serialized_start=1002
+  _globals['_TABLESUBSCRIBEREQUEST']._serialized_end=1069
+  _globals['_TABLESUBSCRIBEEVENT']._serialized_start=1071
+  _globals['_TABLESUBSCRIBEEVENT']._serialized_end=1167
+  _globals['_TABLEREADSERVICE']._serialized_start=1170
+  _globals['_TABLEREADSERVICE']._serialized_end=1413
+  _globals['_TABLEWRITESERVICE']._serialized_start=1416
+  _globals['_TABLEWRITESERVICE']._serialized_end=1589
+  _globals['_TABLESCANSERVICE']._serialized_start=1591
+  _globals['_TABLESCANSERVICE']._serialized_end=1670
+  _globals['_TABLESUBSCRIBESERVICE']._serialized_start=1672
+  _globals['_TABLESUBSCRIBESERVICE']._serialized_end=1778
 # @@protoc_insertion_point(module_scope)

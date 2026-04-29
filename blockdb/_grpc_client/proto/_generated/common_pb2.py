@@ -24,14 +24,14 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0c\x63ommon.proto\x12\nblockdb.v1\"\x81\x01\n\x05Value\x12\x16\n\x0cstring_value\x18\x01 \x01(\tH\x00\x12\x13\n\tint_value\x18\x02 \x01(\x03H\x00\x12\x16\n\x0c\x64ouble_value\x18\x03 \x01(\x01H\x00\x12\x14\n\nbool_value\x18\x04 \x01(\x08H\x00\x12\x15\n\x0b\x62ytes_value\x18\x05 \x01(\x0cH\x00\x42\x06\n\x04kind\"0\n\nColumnMeta\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x14\n\x0clogical_type\x18\x02 \x01(\t\"(\n\x03Row\x12!\n\x06values\x18\x01 \x03(\x0b\x32\x11.blockdb.v1.Value\"S\n\tResultSet\x12\'\n\x07\x63olumns\x18\x01 \x03(\x0b\x32\x16.blockdb.v1.ColumnMeta\x12\x1d\n\x04rows\x18\x02 \x03(\x0b\x32\x0f.blockdb.v1.Row\"~\n\x08WriteRow\x12\x30\n\x06\x66ields\x18\x01 \x03(\x0b\x32 .blockdb.v1.WriteRow.FieldsEntry\x1a@\n\x0b\x46ieldsEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12 \n\x05value\x18\x02 \x01(\x0b\x32\x11.blockdb.v1.Value:\x02\x38\x01\"<\n\x05\x42lock\x12\x10\n\x08\x62lock_id\x18\x01 \x01(\t\x12\x0e\n\x06height\x18\x02 \x01(\x03\x12\x11\n\ttimestamp\x18\x03 \x01(\x03\"\x1d\n\x0bWriteResult\x12\x0e\n\x06job_id\x18\x01 \x01(\tB7Z5github.com/pingcap/tiproxy/proto/blockdb/v1;blockdbv1b\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0c\x63ommon.proto\x12\nblockdb.v1\"\x81\x01\n\x05Value\x12\x16\n\x0cstring_value\x18\x01 \x01(\tH\x00\x12\x13\n\tint_value\x18\x02 \x01(\x03H\x00\x12\x16\n\x0c\x64ouble_value\x18\x03 \x01(\x01H\x00\x12\x14\n\nbool_value\x18\x04 \x01(\x08H\x00\x12\x15\n\x0b\x62ytes_value\x18\x05 \x01(\x0cH\x00\x42\x06\n\x04kind\"0\n\nColumnMeta\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x14\n\x0clogical_type\x18\x02 \x01(\t\"(\n\x03Row\x12!\n\x06values\x18\x01 \x03(\x0b\x32\x11.blockdb.v1.Value\"S\n\tResultSet\x12\'\n\x07\x63olumns\x18\x01 \x03(\x0b\x32\x16.blockdb.v1.ColumnMeta\x12\x1d\n\x04rows\x18\x02 \x03(\x0b\x32\x0f.blockdb.v1.Row\"~\n\x08WriteRow\x12\x30\n\x06\x66ields\x18\x01 \x03(\x0b\x32 .blockdb.v1.WriteRow.FieldsEntry\x1a@\n\x0b\x46ieldsEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12 \n\x05value\x18\x02 \x01(\x0b\x32\x11.blockdb.v1.Value:\x02\x38\x01\"<\n\x05\x42lock\x12\x10\n\x08\x62lock_id\x18\x01 \x01(\t\x12\x0e\n\x06height\x18\x02 \x01(\x03\x12\x11\n\ttimestamp\x18\x03 \x01(\x03\"4\n\x0bWriteResult\x12\x15\n\raffected_rows\x18\x01 \x01(\x03\x12\x0e\n\x06job_id\x18\x02 \x01(\t\"%\n\x08\x42izError\x12\x0c\n\x04\x63ode\x18\x01 \x01(\t\x12\x0b\n\x03msg\x18\x02 \x01(\tB:Z8github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'common_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
-  _globals['DESCRIPTOR']._serialized_options = b'Z5github.com/pingcap/tiproxy/proto/blockdb/v1;blockdbv1'
+  _globals['DESCRIPTOR']._serialized_options = b'Z8github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1'
   _globals['_WRITEROW_FIELDSENTRY']._loaded_options = None
   _globals['_WRITEROW_FIELDSENTRY']._serialized_options = b'8\001'
   _globals['_VALUE']._serialized_start=29
@@ -49,5 +49,7 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_BLOCK']._serialized_start=465
   _globals['_BLOCK']._serialized_end=525
   _globals['_WRITERESULT']._serialized_start=527
-  _globals['_WRITERESULT']._serialized_end=556
+  _globals['_WRITERESULT']._serialized_end=579
+  _globals['_BIZERROR']._serialized_start=581
+  _globals['_BIZERROR']._serialized_end=618
 # @@protoc_insertion_point(module_scope)

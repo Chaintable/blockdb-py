@@ -219,3 +219,6 @@ __marimo__/
 
 # tests (本地开发，不入仓库)
 test/
+
+# 文档
+docs/

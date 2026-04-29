@@ -2,11 +2,11 @@ syntax = "proto3";
 
 package blockdb.v1;
 
-option go_package = "github.com/pingcap/tiproxy/proto/blockdb/v1;blockdbv1";
+option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
 
 import "common.proto";
 
-// ---------- L1ReadService ----------
+// ---------- TableReadService (port 8009) ----------
 
 service TableReadService {
   rpc GetRow(GetRowRequest) returns (GetRowResponse);
@@ -44,9 +44,9 @@ message FilterRowsResponse {
   ResultSet result = 1;
 }
 
-// ---------- L1WriteService ----------
+// ---------- TableWriteService (port 8010) ----------
 
-service L1WriteService {
+service TableWriteService {
   rpc UpsertRows(UpsertRowsRequest) returns (UpsertRowsResponse);
   rpc DeleteRows(DeleteRowsRequest) returns (DeleteRowsResponse);
 }
@@ -54,7 +54,7 @@ service L1WriteService {
 message UpsertRowsRequest {
   string table_id = 1;
   repeated WriteRow rows = 2;
-  optional bool sync = 3;
+  bool sync = 3;
 }
 
 message UpsertRowsResponse {
@@ -71,9 +71,9 @@ message DeleteRowsResponse {
   WriteResult result = 1;
 }
 
-// ---------- L1ScanService ----------
+// ---------- TableScanService (proto 已定义，dev 暂未暴露端口) ----------
 
-service L1ScanService {
+service TableScanService {
   rpc Scan(ScanRequest) returns (stream ScanResponse);
 }
 
@@ -90,18 +90,18 @@ message ScanResponse {
   ResultSet result = 1;
 }
 
-// ---------- L1SubscribeService ----------
+// ---------- TableSubscribeService (proto 已定义，dev 暂未暴露端口) ----------
 
-service L1SubscribeService {
-  rpc Subscribe(L1SubscribeRequest) returns (stream L1SubscribeEvent);
+service TableSubscribeService {
+  rpc Subscribe(TableSubscribeRequest) returns (stream TableSubscribeEvent);
 }
 
-message L1SubscribeRequest {
+message TableSubscribeRequest {
   repeated string table_ids = 1;
   int64 start_timestamp = 2;
 }
 
-message L1SubscribeEvent {
+message TableSubscribeEvent {
   string table_id = 1;
   ResultSet rows = 2;
   int64 created_at = 3;

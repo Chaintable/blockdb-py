@@ -2,15 +2,16 @@ syntax = "proto3";
 
 package blockdb.v1;
 
-option go_package = "github.com/pingcap/tiproxy/proto/blockdb/v1;blockdbv1";
+option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
 
+// Value 表示一个动态类型的列值。NULL = oneof 未设置。
 message Value {
   oneof kind {
-    string string_value = 1;
-    int64  int_value    = 2;
-    double double_value = 3;
-    bool   bool_value   = 4;
-    bytes  bytes_value  = 5;
+    string string_value = 1;   // STRING / HASH / ADDRESS / TEXT / UINT256 / DECIMAL / TIMESTAMP / DATE / TOKENID / TXID / BLOCKID / CHAINID / LOGO / DATASET / LIST / DICT / JSON
+    int64  int_value    = 2;   // BIGINT / BLOCKHEIGHT
+    double double_value = 3;   // DOUBLE
+    bool   bool_value   = 4;   // BOOLEAN
+    bytes  bytes_value  = 5;   // 预留
   }
 }
 
@@ -39,5 +40,11 @@ message Block {
 }
 
 message WriteResult {
-  string job_id = 1;
+  int64 affected_rows = 1;
+  string job_id = 2;
+}
+
+message BizError {
+  string code = 1;
+  string msg = 2;
 }

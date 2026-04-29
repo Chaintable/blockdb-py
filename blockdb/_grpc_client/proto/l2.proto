@@ -6,9 +6,9 @@ option go_package = "github.com/pingcap/tiproxy/proto/blockdb/v1;blockdbv1";
 
 import "common.proto";
 
-// ---------- L2ReadService ----------
+// ---------- BlockReadService (port 8011) ----------
 
-service L2ReadService {
+service BlockReadService {
   rpc GetEvent(GetEventRequest) returns (GetEventResponse);
   rpc GetState(GetStateRequest) returns (GetStateResponse);
 }
@@ -33,9 +33,9 @@ message GetStateResponse {
   ResultSet result = 1;
 }
 
-// ---------- L2WriteService ----------
+// ---------- BlockWriteService (port 19302) ----------
 
-service L2WriteService {
+service BlockWriteService {
   rpc UpsertBlock(UpsertBlockRequest) returns (UpsertBlockResponse);
 }
 
@@ -43,14 +43,14 @@ message UpsertBlockRequest {
   string table_id = 1;
   Block block = 2;
   repeated WriteRow rows = 3;
-  bool sync = 4;
+  optional bool sync = 4;
 }
 
 message UpsertBlockResponse {
   WriteResult result = 1;
 }
 
-// ---------- L2BlockReadService ----------
+// ---------- L2BlockReadService (port 8012) ----------
 
 service L2BlockReadService {
   rpc GetBlockRows(GetBlockRowsRequest) returns (GetBlockRowsResponse);
@@ -65,18 +65,18 @@ message GetBlockRowsResponse {
   ResultSet result = 1;
 }
 
-// ---------- L2SubscribeService ----------
+// ---------- BlockSubscribeService (port 19303) ----------
 
-service L2SubscribeService {
-  rpc Subscribe(L2SubscribeRequest) returns (stream L2SubscribeEvent);
+service BlockSubscribeService {
+  rpc Subscribe(BlockSubscribeRequest) returns (stream BlockSubscribeEvent);
 }
 
-message L2SubscribeRequest {
+message BlockSubscribeRequest {
   repeated string table_ids = 1;
-  int64 start_timestamp = 2;
+  optional int64 start_timestamp = 2;
 }
 
-message L2SubscribeEvent {
+message BlockSubscribeEvent {
   string table_id = 1;
   Block block = 2;
   int64 created_at = 3;
