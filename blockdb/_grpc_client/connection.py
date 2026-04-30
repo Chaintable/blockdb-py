@@ -24,6 +24,30 @@ import grpc
 _DEFAULT_HOST = "127.0.0.1"
 _HOST_ENV = "BLOCKDB_HOST"
 
+# Custom channel factory.  When set, _channel() delegates to it instead of
+# creating a real gRPC channel.  This lets callers (e.g. blockx_executor)
+# intercept all gRPC calls without modifying any other blockdb-py code.
+#
+# factory signature: (kind: str) -> channel-like
+# kind is one of the keys in _PORTS below.
+# Pass None to restore the default gRPC behaviour.
+_channel_factory = None
+
+
+def set_channel_factory(factory) -> None:
+    """Install (or remove) a custom channel factory.
+
+    When installed, every call to ``table_read_channel()``,
+    ``table_write_channel()``, etc. returns ``factory(kind)`` instead of a
+    real ``grpc.insecure_channel``.  The returned object only needs to expose
+    the gRPC channel interface methods actually used by the stubs
+    (``unary_unary``, ``unary_stream``, …).
+
+    Pass *None* to restore the built-in gRPC channel creation.
+    """
+    global _channel_factory
+    _channel_factory = factory
+
 _PORTS = {
     "table_read": 8009,
     "table_write": 8010,
@@ -46,38 +70,40 @@ def _resolve(kind: str, endpoint: str = None) -> str:
     return f"{host}:{_PORTS[kind]}"
 
 
-def _channel(kind: str, endpoint: str = None) -> "grpc.Channel":
+def _channel(kind: str, endpoint: str = None):
+    if _channel_factory is not None:
+        return _channel_factory(kind)
     # TODO(Q6 / phase 8): auth / mTLS
     return grpc.insecure_channel(_resolve(kind, endpoint))
 
 
-def table_read_channel(endpoint: str = None) -> "grpc.Channel":
+def table_read_channel(endpoint: str = None):
     return _channel("table_read", endpoint)
 
 
-def table_write_channel(endpoint: str = None) -> "grpc.Channel":
+def table_write_channel(endpoint: str = None):
     return _channel("table_write", endpoint)
 
 
-def block_read_channel(endpoint: str = None) -> "grpc.Channel":
+def block_read_channel(endpoint: str = None):
     return _channel("block_read", endpoint)
 
 
-def block_blockread_channel(endpoint: str = None) -> "grpc.Channel":
+def block_blockread_channel(endpoint: str = None):
     return _channel("block_blockread", endpoint)
 
 
-def block_write_channel(endpoint: str = None) -> "grpc.Channel":
+def block_write_channel(endpoint: str = None):
     return _channel("block_write", endpoint)
 
 
-def block_subscribe_channel(endpoint: str = None) -> "grpc.Channel":
+def block_subscribe_channel(endpoint: str = None):
     return _channel("block_subscribe", endpoint)
 
 
-def table_meta_channel(endpoint: str = None) -> "grpc.Channel":
+def table_meta_channel(endpoint: str = None):
     return _channel("table_meta", endpoint)
 
 
-def block_meta_channel(endpoint: str = None) -> "grpc.Channel":
+def block_meta_channel(endpoint: str = None):
     return _channel("block_meta", endpoint)
