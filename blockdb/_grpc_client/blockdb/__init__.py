@@ -63,6 +63,12 @@ def scan(table_id, by_column="", range_start=None, range_end=None,
                          filters, columns_to_get)
 
 
+def scan_iter(table_id, by_column="", range_start=None, range_end=None,
+              filters="", columns_to_get=None):
+    return _table().scan_iter(table_id, by_column, range_start, range_end,
+                              filters, columns_to_get)
+
+
 # ---------- L1 write ----------
 
 def upsert_rows(table_id, rows, sync=False):
