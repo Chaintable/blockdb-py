@@ -25,9 +25,16 @@ class Table:
         return _client.filter_rows(self.name, filters, order_by, limit, offset)
 
     def scan(self, by_column: str = "", range_start=None, range_end=None,
-             filters: str = "", columns_to_get=None):
+             filters: str = "", columns_to_get=None) -> list:
+        """Buffered scan：一次性拉完，回 list[dict]。大表用 scan_iter。"""
         return _client.scan(self.name, by_column, range_start, range_end,
                             filters, columns_to_get)
+
+    def scan_iter(self, by_column: str = "", range_start=None, range_end=None,
+                  filters: str = "", columns_to_get=None):
+        """Streaming scan：generator，逐行 yield。"""
+        return _client.scan_iter(self.name, by_column, range_start, range_end,
+                                  filters, columns_to_get)
 
     def upsert_rows(self, rows, sync: bool = False):
         return _client.upsert_rows(self.name, rows, sync)

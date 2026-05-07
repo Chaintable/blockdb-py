@@ -12,6 +12,7 @@ Service 端口映射（dev 联调环境，可通过环境变量覆盖）：
   table_write      :8010  TableWriteService
   block_read       :8011  BlockReadService
   block_blockread  :8012  L2BlockReadService
+  table_scan       :8013  TableScanService
   table_meta       :15151 TableMetaService
   block_meta       :15152 BlockMetaService
   block_write      :19302 BlockWriteService
@@ -53,6 +54,7 @@ _PORTS = {
     "table_write": 8010,
     "block_read": 8011,
     "block_blockread": 8012,
+    "table_scan": 8013,
     "table_meta": 15151,
     "block_meta": 15152,
     "block_write": 19302,
@@ -91,6 +93,10 @@ def block_read_channel(endpoint: str = None):
 
 def block_blockread_channel(endpoint: str = None):
     return _channel("block_blockread", endpoint)
+
+
+def table_scan_channel(endpoint: str = None):
+    return _channel("table_scan", endpoint)
 
 
 def block_write_channel(endpoint: str = None):

@@ -53,13 +53,19 @@ def filter_rows(table_id: str, filters: str = "", order_by: str = "",
     return rows
 
 
-def scan(table_id: str, by_column: str = "", range_start=None, range_end=None,
-         filters: str = "", columns_to_get=None):
+def scan_iter(table_id: str, by_column: str = "", range_start=None, range_end=None,
+              filters: str = "", columns_to_get=None):
     for row in _bucket(table_id).values():
         if columns_to_get:
             yield {k: row.get(k) for k in columns_to_get}
         else:
             yield row
+
+
+def scan(table_id: str, by_column: str = "", range_start=None, range_end=None,
+         filters: str = "", columns_to_get=None) -> list:
+    return list(scan_iter(table_id, by_column, range_start, range_end,
+                          filters, columns_to_get))
 
 
 # ---------- L1 write ----------
