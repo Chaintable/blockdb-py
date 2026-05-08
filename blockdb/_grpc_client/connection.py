@@ -21,7 +21,7 @@ Service 端口映射（dev 联调环境，可通过环境变量覆盖）：
 import os
 import grpc
 
-_DEFAULT_HOST = "127.0.0.1"
+_DEFAULT_HOST = "172.24.163.216"  # dev2；可用 BLOCKDB_HOST 覆盖
 _HOST_ENV = "BLOCKDB_HOST"
 
 # Custom channel factory.  When set, _channel() delegates to it instead of
