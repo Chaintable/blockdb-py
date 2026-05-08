@@ -27,7 +27,7 @@ export BLOCKDB_HOST=172.24.163.216         # blockDB 集群入口
 export BLOCKDB_CLIENT_MODE=real            # real / mock
 ```
 
-服务端按服务拆分到不同端口（8009/8010/8011/8012/15151/15152/19302/19303），SDK 内部按 service 选 channel，用户只配 host 即可。
+服务端按服务拆分到不同端口（dev2 联调环境为 9205-9214），SDK 内部按 service 选 channel，用户只配 host 即可。
 
 也支持运行时切 mock 模式：`from blockdb._grpc_client import mode; mode.set_mock(True)`。
 

@@ -6,7 +6,7 @@ option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
 
 import "common.proto";
 
-// ---------- TableReadService (port 8009) ----------
+// ---------- TableReadService (dev2 port 9207) ----------
 
 service TableReadService {
   rpc GetRow(GetRowRequest) returns (GetRowResponse);
@@ -44,7 +44,7 @@ message FilterRowsResponse {
   ResultSet result = 1;
 }
 
-// ---------- TableWriteService (port 8010) ----------
+// ---------- TableWriteService (dev2 port 9208) ----------
 
 service TableWriteService {
   rpc UpsertRows(UpsertRowsRequest) returns (UpsertRowsResponse);
@@ -71,7 +71,7 @@ message DeleteRowsResponse {
   WriteResult result = 1;
 }
 
-// ---------- TableScanService (proto 已定义，dev 暂未暴露端口) ----------
+// ---------- TableScanService (dev2 port 9211) ----------
 
 service TableScanService {
   rpc Scan(ScanRequest) returns (stream ScanResponse);
@@ -90,7 +90,7 @@ message ScanResponse {
   ResultSet result = 1;
 }
 
-// ---------- TableSubscribeService (proto 已定义，dev 暂未暴露端口) ----------
+// ---------- TableSubscribeService (dev2 port 9212) ----------
 
 service TableSubscribeService {
   rpc Subscribe(TableSubscribeRequest) returns (stream TableSubscribeEvent);

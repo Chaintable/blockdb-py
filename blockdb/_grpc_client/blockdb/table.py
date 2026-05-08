@@ -18,7 +18,7 @@ from blockdb._grpc_client import connection  # noqa: E402
 from blockdb._grpc_client.blockdb import _serde  # noqa: E402
 
 
-# ---------- Table Read (port 8009) ----------
+# ---------- Table Read (port 9207) ----------
 
 def get_row(table_id: str, row_id) -> dict:
     stub = l1_pb2_grpc.TableReadServiceStub(connection.table_read_channel())
@@ -53,7 +53,7 @@ def scan(*args, **kwargs):
     raise NotImplementedError("L1 Scan service not available on current blockDB server")
 
 
-# ---------- Table Write (port 8010) ----------
+# ---------- Table Write (port 9208) ----------
 
 def upsert_rows(table_id: str, rows: list, sync: bool = False) -> str:
     stub = l1_pb2_grpc.TableWriteServiceStub(connection.table_write_channel())
@@ -77,7 +77,7 @@ def delete_rows(table_id: str, row_ids, sync: bool = False) -> str:
     return resp.result.job_id
 
 
-# ---------- Block Read (port 8011) ----------
+# ---------- Block Read (port 9209) ----------
 
 def _block_pb(block) -> "common_pb2.Block":
     pb = common_pb2.Block()
@@ -113,7 +113,7 @@ def get_state(table_id: str, state_id, current_block=None) -> dict:
     return rows[0] if rows else None
 
 
-# ---------- L2 BlockRead (port 8012) ----------
+# ---------- L2 BlockRead (port 9210) ----------
 
 def get_block_rows(table_id: str, block) -> list:
     stub = l2_pb2_grpc.L2BlockReadServiceStub(connection.block_blockread_channel())
@@ -122,7 +122,7 @@ def get_block_rows(table_id: str, block) -> list:
     return _serde.resultset_to_rows(resp.result)
 
 
-# ---------- Block Write (port 19302) ----------
+# ---------- Block Write (port 9213) ----------
 
 def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
     stub = l2_pb2_grpc.BlockWriteServiceStub(connection.block_write_channel())
