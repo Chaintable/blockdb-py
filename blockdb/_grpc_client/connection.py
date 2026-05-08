@@ -7,15 +7,17 @@ endpoint 解析顺序：
   显式参数 endpoint > 环境变量 BLOCKDB_<KIND>_ENDPOINT > 环境变量 BLOCKDB_HOST + 默认端口
   > 默认 host (127.0.0.1) + 默认端口
 
-Service 端口映射（dev 联调环境，可通过环境变量覆盖）：
-  table_read       :8009  TableReadService
-  table_write      :8010  TableWriteService
-  block_read       :8011  BlockReadService
-  block_blockread  :8012  L2BlockReadService
-  table_meta       :15151 TableMetaService
-  block_meta       :15152 BlockMetaService
-  block_write      :19302 BlockWriteService
-  block_subscribe  :19303 BlockSubscribeService
+Service 端口映射（dev2 联调环境，可通过环境变量覆盖）：
+  table_meta       :9205  TableMetaService
+  block_meta       :9206  BlockMetaService
+  table_read       :9207  TableReadService
+  table_write      :9208  TableWriteService
+  block_read       :9209  BlockReadService
+  block_blockread  :9210  L2BlockReadService
+  table_scan       :9211  TableScanService
+  table_subscribe  :9212  TableSubscribeService
+  block_write      :9213  BlockWriteService
+  block_subscribe  :9214  BlockSubscribeService
 """
 
 import os
@@ -49,14 +51,16 @@ def set_channel_factory(factory) -> None:
     _channel_factory = factory
 
 _PORTS = {
-    "table_read": 8009,
-    "table_write": 8010,
-    "block_read": 8011,
-    "block_blockread": 8012,
-    "table_meta": 15151,
-    "block_meta": 15152,
-    "block_write": 19302,
-    "block_subscribe": 19303,
+    "table_meta": 9205,
+    "block_meta": 9206,
+    "table_read": 9207,
+    "table_write": 9208,
+    "block_read": 9209,
+    "block_blockread": 9210,
+    "table_scan": 9211,
+    "table_subscribe": 9212,
+    "block_write": 9213,
+    "block_subscribe": 9214,
 }
 
 
@@ -107,3 +111,11 @@ def table_meta_channel(endpoint: str = None):
 
 def block_meta_channel(endpoint: str = None):
     return _channel("block_meta", endpoint)
+
+
+def table_scan_channel(endpoint: str = None):
+    return _channel("table_scan", endpoint)
+
+
+def table_subscribe_channel(endpoint: str = None):
+    return _channel("table_subscribe", endpoint)

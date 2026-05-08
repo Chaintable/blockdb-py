@@ -1,8 +1,8 @@
 """Real 实现：blockDB Meta RPC 封装.
 
-服务端拆两个端口：
-  TableMetaService  -> port 15151 (meta.v1)
-  BlockMetaService  -> port 15152 (meta.block.v1)
+服务端拆两个端口（dev2）：
+  TableMetaService  -> port 9205 (meta.v1)
+  BlockMetaService  -> port 9206 (meta.block.v1)
 
 返回值统一转 Python dict，方便上层 Phase 2/3 把 Table.meta / BlockTable.meta 接进来。
 """
@@ -17,7 +17,7 @@ import block_meta_pb2_grpc  # noqa: E402
 from blockdb._grpc_client import connection  # noqa: E402
 
 
-# ---------- Table Meta (port 15151) ----------
+# ---------- Table Meta (port 9205) ----------
 
 def _table_to_dict(t) -> dict:
     return {
@@ -91,7 +91,7 @@ def list_table(regex: str = ".*", type: str = "") -> list:
     return [_table_to_dict(t) for t in resp.tables]
 
 
-# ---------- Block Meta (port 15152) ----------
+# ---------- Block Meta (port 9206) ----------
 
 def _block_table_to_dict(t) -> dict:
     return {"id": t.id, "type": t.type, "chain_id": t.chain_id}
