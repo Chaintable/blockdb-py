@@ -24,17 +24,17 @@ class Table:
                     limit: int = 0, offset: int = 0):
         return _client.filter_rows(self.name, filters, order_by, limit, offset)
 
-    def scan(self, by_column: str = "", range_start=None, range_end=None,
-             filters: str = "", columns_to_get=None) -> list:
-        """Buffered scan：一次性拉完，回 list[dict]。大表用 scan_iter。"""
-        return _client.scan(self.name, by_column, range_start, range_end,
-                            filters, columns_to_get)
+    def scan(self, sql: str) -> list:
+        """Buffered scan：一次性拉完，回 list[dict]。大表用 scan_iter。
 
-    def scan_iter(self, by_column: str = "", range_start=None, range_end=None,
-                  filters: str = "", columns_to_get=None):
+        服务端 ScanRequest 现在只收一个完整 SQL（proto: `string sql = 1`），调用方
+        自己拼，本方法纯透传——`self.name` 不参与 SQL 拼接，需要自己 FROM 进去。
+        """
+        return _client.scan(sql)
+
+    def scan_iter(self, sql: str):
         """Streaming scan：generator，逐行 yield。"""
-        return _client.scan_iter(self.name, by_column, range_start, range_end,
-                                  filters, columns_to_get)
+        return _client.scan_iter(sql)
 
     def upsert_rows(self, rows, sync: bool = False):
         return _client.upsert_rows(self.name, rows, sync)
