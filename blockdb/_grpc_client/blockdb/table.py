@@ -49,33 +49,22 @@ def filter_rows(table_id: str, filters: str = "", order_by: str = "",
     return _serde.resultset_to_rows(resp.result)
 
 
-def scan_iter(table_id: str, by_column: str = "", range_start=None, range_end=None,
-              filters: str = "", columns_to_get=None):
+def scan_iter(sql: str):
     """Server-streaming Scan: 一行一行 yield，避免大表一次性吃光内存。
 
-    每个 ScanResponse 携带一段 ResultSet（含 columns + rows），按 row 拆开 yield。
+    服务端 proto: `message ScanRequest { string sql = 1; }`。整段 SQL 由调用方
+    自己拼，wrapper 透传。
     """
     stub = l1_pb2_grpc.TableScanServiceStub(connection.table_scan_channel())
-    req = l1_pb2.ScanRequest(
-        table_id=table_id,
-        by_column=by_column or "",
-        filters=filters or "",
-        columns_to_get=list(columns_to_get or []),
-    )
-    if range_start is not None:
-        req.range_start.CopyFrom(_serde.py_to_value(range_start))
-    if range_end is not None:
-        req.range_end.CopyFrom(_serde.py_to_value(range_end))
+    req = l1_pb2.ScanRequest(sql=sql)
     for resp in stub.Scan(req):
         for row in _serde.resultset_to_rows(resp.result):
             yield row
 
 
-def scan(table_id: str, by_column: str = "", range_start=None, range_end=None,
-         filters: str = "", columns_to_get=None) -> list:
+def scan(sql: str) -> list:
     """Buffered scan：一次性吃完 stream，回 list[dict]。大表请用 scan_iter。"""
-    return list(scan_iter(table_id, by_column, range_start, range_end,
-                          filters, columns_to_get))
+    return list(scan_iter(sql))
 
 
 # ---------- Table Write (port 9208) ----------

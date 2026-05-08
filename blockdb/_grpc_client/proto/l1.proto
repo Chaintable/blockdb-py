@@ -78,12 +78,7 @@ service TableScanService {
 }
 
 message ScanRequest {
-  string table_id = 1;
-  string by_column = 2;
-  Value range_start = 3;
-  Value range_end = 4;
-  string filters = 5;
-  repeated string columns_to_get = 6;
+  string sql = 1;
 }
 
 message ScanResponse {
