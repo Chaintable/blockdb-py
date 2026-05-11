@@ -26,6 +26,14 @@ import grpc
 _DEFAULT_HOST = "172.24.163.216"  # dev2；可用 BLOCKDB_HOST 覆盖
 _HOST_ENV = "BLOCKDB_HOST"
 
+# gRPC 默认 max_receive_message_length = 4MB，对 trace.eth 这种大表 SELECT *
+# 一次拉就会 RESOURCE_EXHAUSTED。统一抬到 64MB（send 也一并放宽）。
+_MAX_MSG_BYTES = 64 * 1024 * 1024
+_CHANNEL_OPTIONS = [
+    ("grpc.max_receive_message_length", _MAX_MSG_BYTES),
+    ("grpc.max_send_message_length", _MAX_MSG_BYTES),
+]
+
 # Custom channel factory.  When set, _channel() delegates to it instead of
 # creating a real gRPC channel.  This lets callers (e.g. blockx_executor)
 # intercept all gRPC calls without modifying any other blockdb-py code.
@@ -78,7 +86,7 @@ def _channel(kind: str, endpoint: str = None):
     if _channel_factory is not None:
         return _channel_factory(kind)
     # TODO(Q6 / phase 8): auth / mTLS
-    return grpc.insecure_channel(_resolve(kind, endpoint))
+    return grpc.insecure_channel(_resolve(kind, endpoint), options=_CHANNEL_OPTIONS)
 
 
 def table_read_channel(endpoint: str = None):
