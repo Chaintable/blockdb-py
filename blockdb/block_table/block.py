@@ -4,6 +4,7 @@
 但属于 blockdb 对外类型，避免 grpc 层数据类穿透。
 """
 
+import datetime as _dt
 from dataclasses import dataclass
 
 
@@ -12,6 +13,16 @@ class Block:
     id: str
     height: int
     timestamp: int
+
+    def __post_init__(self):
+        # blockdb scan/filter_rows 返回的 block_timestamp 是 datetime；让用户能直接
+        # `Block(timestamp=row["block_timestamp"])`，这里强制转 epoch int。
+        if isinstance(self.timestamp, _dt.datetime):
+            self.timestamp = int(self.timestamp.timestamp())
+        elif self.timestamp is None:
+            self.timestamp = 0
+        if self.height is None:
+            self.height = 0
 
     @classmethod
     def from_block_data(cls, data) -> "Block":

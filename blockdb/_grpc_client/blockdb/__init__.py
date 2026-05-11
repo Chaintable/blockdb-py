@@ -57,10 +57,12 @@ def filter_rows(table_id, filters="", order_by="", limit=0, offset=0):
     return _table().filter_rows(table_id, filters, order_by, limit, offset)
 
 
-def scan(table_id, by_column="", range_start=None, range_end=None,
-         filters="", columns_to_get=None):
-    return _table().scan(table_id, by_column, range_start, range_end,
-                         filters, columns_to_get)
+def scan(sql):
+    return _table().scan(sql)
+
+
+def scan_iter(sql):
+    return _table().scan_iter(sql)
 
 
 # ---------- L1 write ----------

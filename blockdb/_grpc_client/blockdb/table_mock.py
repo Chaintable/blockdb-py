@@ -53,13 +53,24 @@ def filter_rows(table_id: str, filters: str = "", order_by: str = "",
     return rows
 
 
-def scan(table_id: str, by_column: str = "", range_start=None, range_end=None,
-         filters: str = "", columns_to_get=None):
+def _table_id_from_sql(sql: str) -> str:
+    """mock 实现：从 SQL 里抠 table_id（仅支持 `FROM \`name\`` 这种最常见形式）."""
+    import re
+    m = re.search(r"FROM\s+`([^`]+)`", sql, re.IGNORECASE)
+    if m:
+        return m.group(1)
+    m = re.search(r"FROM\s+(\S+)", sql, re.IGNORECASE)
+    return m.group(1) if m else ""
+
+
+def scan_iter(sql: str):
+    table_id = _table_id_from_sql(sql)
     for row in _bucket(table_id).values():
-        if columns_to_get:
-            yield {k: row.get(k) for k in columns_to_get}
-        else:
-            yield row
+        yield row
+
+
+def scan(sql: str) -> list:
+    return list(scan_iter(sql))
 
 
 # ---------- L1 write ----------
