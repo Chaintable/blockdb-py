@@ -7,8 +7,10 @@
 import importlib as _importlib
 
 from blockdb._grpc_client import mode as _mode
+from blockdb._grpc_client import debug as _debug
 from blockdb._grpc_client.blockdb import table_mock as _mock_table
 from blockdb._grpc_client.blockdb import subscribe_mock as _mock_sub
+from blockdb._grpc_client.blockdb import _debug_log
 
 _real_table = None
 _real_sub = None
@@ -68,10 +70,14 @@ def scan_iter(sql):
 # ---------- L1 write ----------
 
 def upsert_rows(table_id, rows, sync=False):
+    if _debug.is_debug():
+        return _debug_log.log_upsert_rows(table_id, rows)
     return _table().upsert_rows(table_id, rows, sync)
 
 
 def delete_rows(table_id, row_ids, sync=False):
+    if _debug.is_debug():
+        return _debug_log.log_delete_rows(table_id, row_ids)
     return _table().delete_rows(table_id, row_ids, sync)
 
 
@@ -92,6 +98,8 @@ def get_block_rows(table_id, block):
 # ---------- L2 write ----------
 
 def upsert_block(table_id, block, rows, sync=False):
+    if _debug.is_debug():
+        return _debug_log.log_upsert_block(table_id, rows)
     return _table().upsert_block(table_id, block, rows, sync)
 
 
