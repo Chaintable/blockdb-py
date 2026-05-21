@@ -16,7 +16,7 @@
   1. 标记 `trigger_ready[table].add(H)`；保存 block。
   2. 把 H 送到「对齐判定」。
 - 收到 Depends 表事件：
-  1. 查 `<table>.height` 最新共识高度 `new_con`。
+  1. 查 `<table>._height` 算最新共识高度 `new_con`（见下「共识高度查询」）。
   2. 对比 `old_con = currentConHeight[table]`：
      - `new_con ≤ old_con`（无变化或回滚）：只更新内存，不触发判定。
      - `new_con > old_con`（推进）：算 diff 区间 `(old_con, new_con]`，
@@ -31,14 +31,20 @@
 否则跳过，保留状态等下一次事件重试。同一 H 只 yield 一次。
 
 **共识高度查询**
-每个 depends 表 `T` 对应一张 L1 表 `T.height`；`get_row('0')` 取 id='0' 行，
-该行是最低高度区间，`end` 字段即 `T` 的共识高度。
-row_id 约定 '0'（TODO：可能是 '1'，待协议定稿）。
+每个 depends 表 `T` 对应一张 L1 子表 `T._height`（注意是下划线 `_height`，
+不是 `.height`）。每行是一段已处理的高度区间：
+    `{id: <uuid>, block_height_start: int, block_height_end: int}`
+共识高度 = 从最低 `block_height_start` 起、合并连续/重叠区间后**第一个连续段
+的末尾**（即第一个 gap 之前的最高高度）。
+
+⚠ 派生表如果漏处理中间块（含「空块」没提交 task），coverage 会出现 gap，
+共识高度就停在 gap 前——这正是 strict_align 想要的语义：depends 没全 ready
+的高度不放行。所以驱动侧要保证 depends 表**每个块都提交 task**（空块提交空
+task 推进 watermark），coverage 才连续、共识高度才会持续上涨。
 
 ### Phase 3 简化 / TODO
-- `<table>.height` 表的 row schema 约定 `{row_id: '0', start: int, end: int}`；
-  等 Phase 8 Meta 定稿回填。
-- row_id = '0' vs '1'，待确认。
+- `_query_consensus_height` 当前一次性拉全部区间行在客户端合并；区间数大时
+  应改为服务端聚合 / 提供直接的 consensus-height 查询接口。
 - 乱序事件 / 跳块 / 回滚后已 yield 的 H 不做补偿。
 """
 
@@ -113,8 +119,26 @@ def _name_of(t):
 
 
 def _query_consensus_height(table_name: str) -> int:
-    """读 `<table_name>.height` 的 id='0' 行的 `end` 字段。"""
-    row = Table(f"{table_name}.height").get_row("0")
-    if not row:
+    """读 `<table_name>._height` 区间表，算共识高度（连续覆盖水位）。
+
+    `._height` 每行是一段已处理的高度区间：
+        {id: <uuid>, block_height_start: int, block_height_end: int}
+    共识高度 = 从最低 start 起、合并连续/重叠区间后第一个连续段的末尾
+    （即第一个 gap 之前的最高高度）。无行时返回 0。
+
+    ⚠ 一次性拉全部区间行在客户端合并；区间数大时应改为服务端聚合。
+    """
+    rows = Table(f"{table_name}._height").filter_rows(
+        filters="", order_by="block_height_start asc", limit=0)
+    if not rows:
         return 0
-    return int(row.get("end", 0))
+    rows = sorted(rows, key=lambda r: int(r.get("block_height_start", 0)))
+    cov_end = int(rows[0].get("block_height_end", 0))
+    for r in rows[1:]:
+        start = int(r.get("block_height_start", 0))
+        end = int(r.get("block_height_end", 0))
+        if start <= cov_end + 1:
+            cov_end = max(cov_end, end)
+        else:
+            break  # 第一个 gap，连续覆盖到此为止
+    return cov_end
