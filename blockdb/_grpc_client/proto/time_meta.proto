@@ -1,0 +1,69 @@
+syntax = "proto3";
+
+package meta.time.v1;
+
+option go_package = "github.com/Chaintable/blockdb/proto/meta/time/v1;timemetav1";
+
+service TimeMetaService {
+  rpc GetTimeTable(GetTimeTableRequest) returns (GetTimeTableResponse);
+  rpc CreateTimeTable(CreateTimeTableRequest) returns (CreateTimeTableResponse);
+  rpc SaveTimeTable(SaveTimeTableRequest) returns (SaveTimeTableResponse);
+  rpc DropTimeTable(DropTimeTableRequest) returns (DropTimeTableResponse);
+  rpc ListTimeTables(ListTimeTablesRequest) returns (ListTimeTablesResponse);
+}
+
+message TimeTable {
+  string id = 1;
+  string compact_last_run_at = 2;
+  string compact_lease_owner = 3;
+  string compact_lease_until = 4;
+  string compact_state = 5;
+}
+
+message TimeColumn {
+  string table_id = 1;
+  string name = 2;
+  string type = 3;
+  string id = 4;
+}
+
+message TimeTableMetadata {
+  TimeTable time_table = 1;
+  repeated TimeColumn time_columns = 2;
+  repeated string derived_tables = 3;
+}
+
+message GetTimeTableRequest {
+  string table_id = 1;
+}
+
+message GetTimeTableResponse {
+  TimeTableMetadata time_table_metadata = 1;
+}
+
+message CreateTimeTableRequest {
+  string table_id = 1;
+}
+
+message CreateTimeTableResponse {}
+
+message SaveTimeTableRequest {
+  string table_id = 1;
+  string id_type = 2;
+}
+
+message SaveTimeTableResponse {}
+
+message DropTimeTableRequest {
+  string table_id = 1;
+}
+
+message DropTimeTableResponse {}
+
+message ListTimeTablesRequest {
+  string regex = 1;
+}
+
+message ListTimeTablesResponse {
+  repeated TimeTable tables = 1;
+}

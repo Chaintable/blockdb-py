@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package blockdb.v1;
+
+option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
+
+import "common.proto";
+
+// ==========================================================================
+// Time ReadService
+// ==========================================================================
+service TimeReadService {
+  rpc GetValue(GetValueRequest) returns (GetValueResponse);
+}
+
+message GetValueRequest {
+  string table_id = 1;
+  string row_id = 2;
+  string time_at = 3;
+}
+
+message GetValueResponse {
+  ResultSet result = 1;
+}
+
+// ==========================================================================
+// Time WriteService
+// ==========================================================================
+service TimeWriteService {
+  rpc UpsertTimeRows(UpsertTimeRowsRequest) returns (UpsertTimeRowsResponse);
+}
+
+message UpsertTimeRowsRequest {
+  string table_id = 1;
+  string time_at = 2;
+  repeated WriteRow rows = 3;
+  optional bool sync = 4;
+}
+
+message UpsertTimeRowsResponse {
+  WriteResult result = 1;
+}

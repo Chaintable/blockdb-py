@@ -1,6 +1,6 @@
 """Real 实现：BlockSubscribeService 的 server-streaming 封装.
 
-- subscribe_l2 → BlockSubscribeService.Subscribe（dev2 端口 9214），yield BlockData 事件
+- subscribe_l2 → BlockSubscribeService.Subscribe，yield BlockData 事件
 - subscribe_l1 → server 当前未提供 L1 行级订阅，调用即抛 NotImplementedError
 
 Phase 1 不做重连和游标推进；异常直接冒出去，由上层 blockdb.Subscribe（Phase 2/3）

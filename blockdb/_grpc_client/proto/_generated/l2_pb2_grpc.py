@@ -26,7 +26,7 @@ if _version_not_supported:
 
 
 class BlockReadServiceStub(object):
-    """---------- BlockReadService (port 8011) ----------
+    """---------- BlockReadService ----------
 
     """
 
@@ -49,7 +49,7 @@ class BlockReadServiceStub(object):
 
 
 class BlockReadServiceServicer(object):
-    """---------- BlockReadService (port 8011) ----------
+    """---------- BlockReadService ----------
 
     """
 
@@ -87,7 +87,7 @@ def add_BlockReadServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class BlockReadService(object):
-    """---------- BlockReadService (port 8011) ----------
+    """---------- BlockReadService ----------
 
     """
 
@@ -147,7 +147,7 @@ class BlockReadService(object):
 
 
 class BlockWriteServiceStub(object):
-    """---------- BlockWriteService (port 19302) ----------
+    """---------- BlockWriteService ----------
 
     """
 
@@ -165,7 +165,7 @@ class BlockWriteServiceStub(object):
 
 
 class BlockWriteServiceServicer(object):
-    """---------- BlockWriteService (port 19302) ----------
+    """---------- BlockWriteService ----------
 
     """
 
@@ -192,7 +192,7 @@ def add_BlockWriteServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class BlockWriteService(object):
-    """---------- BlockWriteService (port 19302) ----------
+    """---------- BlockWriteService ----------
 
     """
 
@@ -225,7 +225,7 @@ class BlockWriteService(object):
 
 
 class L2BlockReadServiceStub(object):
-    """---------- L2BlockReadService (port 8012) ----------
+    """---------- L2BlockReadService ----------
 
     """
 
@@ -243,7 +243,7 @@ class L2BlockReadServiceStub(object):
 
 
 class L2BlockReadServiceServicer(object):
-    """---------- L2BlockReadService (port 8012) ----------
+    """---------- L2BlockReadService ----------
 
     """
 
@@ -270,7 +270,7 @@ def add_L2BlockReadServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class L2BlockReadService(object):
-    """---------- L2BlockReadService (port 8012) ----------
+    """---------- L2BlockReadService ----------
 
     """
 
@@ -303,7 +303,7 @@ class L2BlockReadService(object):
 
 
 class BlockSubscribeServiceStub(object):
-    """---------- BlockSubscribeService (port 19303) ----------
+    """---------- BlockSubscribeService ----------
 
     """
 
@@ -321,7 +321,7 @@ class BlockSubscribeServiceStub(object):
 
 
 class BlockSubscribeServiceServicer(object):
-    """---------- BlockSubscribeService (port 19303) ----------
+    """---------- BlockSubscribeService ----------
 
     """
 
@@ -348,7 +348,7 @@ def add_BlockSubscribeServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class BlockSubscribeService(object):
-    """---------- BlockSubscribeService (port 19303) ----------
+    """---------- BlockSubscribeService ----------
 
     """
 

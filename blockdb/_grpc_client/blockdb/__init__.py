@@ -103,6 +103,18 @@ def upsert_block(table_id, block, rows, sync=False):
     return _table().upsert_block(table_id, block, rows, sync)
 
 
+# ---------- L2 time ----------
+
+def get_value(table_id, row_id, time_at):
+    return _table().get_value(table_id, row_id, time_at)
+
+
+def upsert_time_rows(table_id, time_at, rows, sync=False):
+    if _debug.is_debug():
+        return _debug_log.log_upsert_time_rows(table_id, rows)
+    return _table().upsert_time_rows(table_id, time_at, rows, sync)
+
+
 # ---------- Subscribe ----------
 
 def subscribe_l1(tables, start_at=None):
@@ -153,3 +165,23 @@ def drop_block_table(table_id):
 
 def list_block_tables(regex=".*", type=""):
     return _meta().list_block_tables(regex, type)
+
+
+def get_time_table(table_id):
+    return _meta().get_time_table(table_id)
+
+
+def create_time_table(table_id):
+    return _meta().create_time_table(table_id)
+
+
+def save_time_table(table_id, id_type=""):
+    return _meta().save_time_table(table_id, id_type)
+
+
+def drop_time_table(table_id):
+    return _meta().drop_time_table(table_id)
+
+
+def list_time_tables(regex=".*"):
+    return _meta().list_time_tables(regex)

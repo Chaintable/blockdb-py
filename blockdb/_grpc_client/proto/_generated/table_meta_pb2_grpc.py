@@ -26,7 +26,7 @@ if _version_not_supported:
 
 
 class TableMetaServiceStub(object):
-    """---------- TableMetaService (port 15151) ----------
+    """---------- TableMetaService ----------
 
     """
 
@@ -64,7 +64,7 @@ class TableMetaServiceStub(object):
 
 
 class TableMetaServiceServicer(object):
-    """---------- TableMetaService (port 15151) ----------
+    """---------- TableMetaService ----------
 
     """
 
@@ -135,7 +135,7 @@ def add_TableMetaServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class TableMetaService(object):
-    """---------- TableMetaService (port 15151) ----------
+    """---------- TableMetaService ----------
 
     """
 
