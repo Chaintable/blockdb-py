@@ -51,3 +51,12 @@ def log_upsert_block(table_id, rows):
         "rows_count": len(rows),
         "data": rows[:_PREVIEW_LIMIT],
     })
+
+
+def log_upsert_time_rows(table_id, rows):
+    rows = list(rows or [])
+    return _emit("BLOCKDB_UPSERT_TIME_ROWS", {
+        "table_id": table_id,
+        "rows_count": len(rows),
+        "data": rows[:_PREVIEW_LIMIT],
+    })

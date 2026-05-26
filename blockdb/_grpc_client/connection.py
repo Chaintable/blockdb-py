@@ -24,6 +24,9 @@ endpoint 解析顺序：
   table_subscribe  :9212  TableSubscribeService
   block_write      :9213  BlockWriteService
   block_subscribe  :9214  BlockSubscribeService
+  time_read        :9215  TimeReadService
+  time_write       :9216  TimeWriteService
+  time_meta        :9217  TimeMetaService
 """
 
 import os
@@ -45,6 +48,11 @@ _K8S_HOSTS = {
     "table_subscribe": "blockdb-table-subscribe-dev-35fd1a9f2812b61b.elb.ap-northeast-1.amazonaws.com",
     "block_write":     "blockdb-block-write-dev-55eda7132ec84bb8.elb.ap-northeast-1.amazonaws.com",
     "block_subscribe": "blockdb-block-subscribe-dev-bf967aa7119c4b18.elb.ap-northeast-1.amazonaws.com",
+    # TODO(time table): 服务端 time read/write 服务发布后填 ELB 域名（在此之前仅
+    # 支持 BLOCKDB_HOST 单 host 多端口模式或 per-service ENDPOINT 覆盖）。
+    "time_read":       "TODO-time-read-elb.PLACEHOLDER",
+    "time_write":      "TODO-time-write-elb.PLACEHOLDER",
+    "time_meta":       "TODO-time-meta-elb.PLACEHOLDER",
 }
 
 # gRPC 默认 max_receive_message_length = 4MB，对 trace.eth 这种大表 SELECT *
@@ -90,6 +98,9 @@ _PORTS = {
     "table_subscribe": 9212,
     "block_write": 9213,
     "block_subscribe": 9214,
+    "time_read": 9215,
+    "time_write": 9216,
+    "time_meta": 9217,
 }
 
 
@@ -136,6 +147,18 @@ def block_write_channel(endpoint: str = None):
 
 def block_subscribe_channel(endpoint: str = None):
     return _channel("block_subscribe", endpoint)
+
+
+def time_read_channel(endpoint: str = None):
+    return _channel("time_read", endpoint)
+
+
+def time_write_channel(endpoint: str = None):
+    return _channel("time_write", endpoint)
+
+
+def time_meta_channel(endpoint: str = None):
+    return _channel("time_meta", endpoint)
 
 
 def table_meta_channel(endpoint: str = None):

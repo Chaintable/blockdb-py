@@ -13,6 +13,8 @@ import l1_pb2  # noqa: E402
 import l1_pb2_grpc  # noqa: E402
 import l2_pb2  # noqa: E402
 import l2_pb2_grpc  # noqa: E402
+import time_pb2  # noqa: E402
+import time_pb2_grpc  # noqa: E402
 
 from blockdb._grpc_client import connection  # noqa: E402
 from blockdb._grpc_client.blockdb import _serde  # noqa: E402
@@ -147,4 +149,30 @@ def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
         sync=sync,
     )
     resp = stub.UpsertBlock(req)
+    return resp.result.job_id
+
+
+# ---------- Time Read (port 9215) ----------
+
+def get_value(table_id: str, row_id: str, time_at: str) -> dict:
+    """查询某对象在某时间桶时的状态。row_id / time_at 按 proto 是裸 string。"""
+    stub = time_pb2_grpc.TimeReadServiceStub(connection.time_read_channel())
+    req = time_pb2.GetValueRequest(table_id=table_id, row_id=row_id, time_at=time_at)
+    resp = stub.GetValue(req)
+    rows = _serde.resultset_to_rows(resp.result)
+    return rows[0] if rows else None
+
+
+# ---------- Time Write (port 9216) ----------
+
+def upsert_time_rows(table_id: str, time_at: str, rows: list, sync: bool = False) -> str:
+    """往某个时间桶内批量 upsert 多行。行内若带 time_at 由服务端忽略。"""
+    stub = time_pb2_grpc.TimeWriteServiceStub(connection.time_write_channel())
+    req = time_pb2.UpsertTimeRowsRequest(
+        table_id=table_id,
+        time_at=time_at,
+        rows=_serde.rows_to_writerows(rows),
+        sync=sync,
+    )
+    resp = stub.UpsertTimeRows(req)
     return resp.result.job_id
