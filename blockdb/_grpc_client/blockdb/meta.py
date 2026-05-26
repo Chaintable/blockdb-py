@@ -1,9 +1,9 @@
 """Real 实现：blockDB Meta RPC 封装.
 
-服务端拆端口（dev2）：
-  TableMetaService  -> port 9205 (meta.v1)
-  BlockMetaService  -> port 9206 (meta.block.v1)
-  TimeMetaService   -> port 9217 (meta.time.v1)
+每个 meta service 各自一个 k8s ELB（见 connection.py 的 _K8S_HOSTS）：
+  TableMetaService  (meta.v1)
+  BlockMetaService  (meta.block.v1)
+  TimeMetaService   (meta.time.v1) —— 与 BlockMetaService 共用 L2 meta 部署
 
 返回值统一转 Python dict，方便上层把 Table.meta / BlockTable.meta / TimeTable.meta 接进来。
 """
@@ -20,7 +20,7 @@ import time_meta_pb2_grpc  # noqa: E402
 from blockdb._grpc_client import connection  # noqa: E402
 
 
-# ---------- Table Meta (port 9205) ----------
+# ---------- Table Meta ----------
 
 def _table_to_dict(t) -> dict:
     return {
@@ -94,7 +94,7 @@ def list_table(regex: str = ".*", type: str = "") -> list:
     return [_table_to_dict(t) for t in resp.tables]
 
 
-# ---------- Block Meta (port 9206) ----------
+# ---------- Block Meta ----------
 
 def _block_table_to_dict(t) -> dict:
     return {"id": t.id, "type": t.type, "chain_id": t.chain_id}
@@ -163,7 +163,7 @@ def list_block_tables(regex: str = ".*", type: str = "") -> list:
     return [_block_table_to_dict(t) for t in resp.tables]
 
 
-# ---------- Time Meta (port 9217) ----------
+# ---------- Time Meta ----------
 
 def _time_table_to_dict(t) -> dict:
     return {

@@ -1,41 +1,18 @@
 """gRPC channel 工厂.
 
-blockDB 服务端按服务拆分，channel 也按 service 区分。auth / TLS 留到 Phase 8 (Q6)。
-
-部署形态有两种，SDK 都支持：
-  - dev k8s（默认）：每个 service 一个 ELB（域名各不相同），统一在 :80 暴露 gRPC。
-  - 单 host + 多端口（dev2 / 本地起的整套 cluster）：设置 BLOCKDB_HOST 即按下面的
-    端口表拆 service。
+blockDB 完全部署在 dev k8s：每个 service 一个 ELB（域名各不相同），统一在 :80
+暴露 gRPC。auth / TLS 留到 Phase 8 (Q6)。
 
 endpoint 解析顺序：
   显式参数 endpoint
-  > 环境变量 BLOCKDB_<KIND>_ENDPOINT（单个 service 覆盖）
-  > 环境变量 BLOCKDB_HOST + 默认端口（单 host 多端口模式）
-  > per-service ELB（dev k8s 默认）
-
-单 host 模式端口映射（dev2 联调环境）：
-  table_meta       :9205  TableMetaService
-  block_meta       :9206  BlockMetaService
-  table_read       :9207  TableReadService
-  table_write      :9208  TableWriteService
-  block_read       :9209  BlockReadService
-  block_blockread  :9210  L2BlockReadService
-  table_scan       :9211  TableScanService
-  table_subscribe  :9212  TableSubscribeService
-  block_write      :9213  BlockWriteService
-  block_subscribe  :9214  BlockSubscribeService
-  time_read        :9215  TimeReadService
-  time_write       :9216  TimeWriteService
-  time_meta        :9217  TimeMetaService
+  > 环境变量 BLOCKDB_<KIND>_ENDPOINT（单 service 覆盖，用于 staging / 临时调试）
+  > 默认 per-service ELB
 """
 
 import os
 import grpc
 
-_HOST_ENV = "BLOCKDB_HOST"
-
-# dev k8s 集群：每个 service 一个 ELB，统一在 :80 暴露 gRPC。这是默认 endpoint，
-# 不设 BLOCKDB_HOST / per-service 覆盖时走这里。后续切正式环境时改这里即可。
+# dev k8s 集群：每个 service 一个 ELB，统一在 :80 暴露 gRPC。切换正式环境时改这里即可。
 _K8S_PORT = 80
 _K8S_HOSTS = {
     "table_meta":      "blockdb-l1-meta-dev-6df16699ea34402e.elb.ap-northeast-1.amazonaws.com",
@@ -67,7 +44,7 @@ _CHANNEL_OPTIONS = [
 # intercept all gRPC calls without modifying any other blockdb-py code.
 #
 # factory signature: (kind: str) -> channel-like
-# kind is one of the keys in _PORTS below.
+# kind is one of the keys in _K8S_HOSTS above.
 # Pass None to restore the default gRPC behaviour.
 _channel_factory = None
 
@@ -86,34 +63,12 @@ def set_channel_factory(factory) -> None:
     global _channel_factory
     _channel_factory = factory
 
-_PORTS = {
-    "table_meta": 9205,
-    "block_meta": 9206,
-    "table_read": 9207,
-    "table_write": 9208,
-    "block_read": 9209,
-    "block_blockread": 9210,
-    "table_scan": 9211,
-    "table_subscribe": 9212,
-    "block_write": 9213,
-    "block_subscribe": 9214,
-    "time_read": 9215,
-    "time_write": 9216,
-    "time_meta": 9217,
-}
-
-
 def _resolve(kind: str, endpoint: str = None) -> str:
     if endpoint:
         return endpoint
     per_service = os.environ.get(f"BLOCKDB_{kind.upper()}_ENDPOINT")
     if per_service:
         return per_service
-    host = os.environ.get(_HOST_ENV)
-    if host:
-        # 单 host 多端口模式（dev2 / 本地 cluster）
-        return f"{host}:{_PORTS[kind]}"
-    # 默认：dev k8s 每个 service 一个 ELB（:80）
     return f"{_K8S_HOSTS[kind]}:{_K8S_PORT}"
 
 

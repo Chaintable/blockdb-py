@@ -6,7 +6,7 @@ option go_package = "github.com/pingcap/tiproxy/proto/blockdb/v1;blockdbv1";
 
 import "common.proto";
 
-// ---------- BlockReadService (dev2 port 9209) ----------
+// ---------- BlockReadService ----------
 
 service BlockReadService {
   rpc GetEvent(GetEventRequest) returns (GetEventResponse);
@@ -33,7 +33,7 @@ message GetStateResponse {
   ResultSet result = 1;
 }
 
-// ---------- BlockWriteService (dev2 port 9213) ----------
+// ---------- BlockWriteService ----------
 
 service BlockWriteService {
   rpc UpsertBlock(UpsertBlockRequest) returns (UpsertBlockResponse);
@@ -50,7 +50,7 @@ message UpsertBlockResponse {
   WriteResult result = 1;
 }
 
-// ---------- L2BlockReadService (dev2 port 9210) ----------
+// ---------- L2BlockReadService ----------
 
 service L2BlockReadService {
   rpc GetBlockRows(GetBlockRowsRequest) returns (GetBlockRowsResponse);
@@ -65,7 +65,7 @@ message GetBlockRowsResponse {
   ResultSet result = 1;
 }
 
-// ---------- BlockSubscribeService (dev2 port 9214) ----------
+// ---------- BlockSubscribeService ----------
 
 service BlockSubscribeService {
   rpc Subscribe(BlockSubscribeRequest) returns (stream BlockSubscribeEvent);

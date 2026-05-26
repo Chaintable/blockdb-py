@@ -23,21 +23,18 @@ pip install git+https://github.com/Chaintable/blockdb-py.git@main
 
 ## 配置
 
-默认连 **dev k8s** 集群：每个 service 一个 ELB（统一在 :80 暴露 gRPC），SDK 内置了
-这组 endpoint，开箱即用，无需配置 host。只需选 real / mock：
+blockDB 完全部署在 **dev k8s**：每个 service 一个 ELB（统一在 :80 暴露 gRPC），
+SDK 内置了这组 endpoint，开箱即用，无需配置 host。只需选 real / mock：
 
 ```bash
 export BLOCKDB_CLIENT_MODE=real            # real / mock
 ```
 
-如果要连「单 host + 多端口」的环境（dev2 / 本地起的整套 cluster，端口 9205-9217），
-设 `BLOCKDB_HOST` 即可，SDK 内部按 service 拆端口：
+需要临时把某个 service 指向别的 endpoint（staging / 联调）时，按 service 单独覆盖：
 
 ```bash
-export BLOCKDB_HOST=172.24.163.216         # 单 host 多端口模式
+export BLOCKDB_TABLE_READ_ENDPOINT=host:port
 ```
-
-也可以按 service 单独覆盖：`export BLOCKDB_TABLE_READ_ENDPOINT=host:port`。
 
 也支持运行时切 mock 模式：`from blockdb._grpc_client import mode; mode.set_mock(True)`。
 

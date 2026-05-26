@@ -26,7 +26,7 @@ if _version_not_supported:
 
 
 class BlockMetaServiceStub(object):
-    """---------- BlockMetaService (dev2 port 9206) ----------
+    """---------- BlockMetaService ----------
 
     """
 
@@ -64,7 +64,7 @@ class BlockMetaServiceStub(object):
 
 
 class BlockMetaServiceServicer(object):
-    """---------- BlockMetaService (dev2 port 9206) ----------
+    """---------- BlockMetaService ----------
 
     """
 
@@ -135,7 +135,7 @@ def add_BlockMetaServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class BlockMetaService(object):
-    """---------- BlockMetaService (dev2 port 9206) ----------
+    """---------- BlockMetaService ----------
 
     """
 

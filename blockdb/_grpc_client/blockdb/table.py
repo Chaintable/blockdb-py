@@ -20,7 +20,7 @@ from blockdb._grpc_client import connection  # noqa: E402
 from blockdb._grpc_client.blockdb import _serde  # noqa: E402
 
 
-# ---------- Table Read (port 9207) ----------
+# ---------- Table Read ----------
 
 def get_row(table_id: str, row_id) -> dict:
     stub = l1_pb2_grpc.TableReadServiceStub(connection.table_read_channel())
@@ -69,7 +69,7 @@ def scan(sql: str) -> list:
     return list(scan_iter(sql))
 
 
-# ---------- Table Write (port 9208) ----------
+# ---------- Table Write ----------
 
 def upsert_rows(table_id: str, rows: list, sync: bool = False) -> str:
     stub = l1_pb2_grpc.TableWriteServiceStub(connection.table_write_channel())
@@ -93,7 +93,7 @@ def delete_rows(table_id: str, row_ids, sync: bool = False) -> str:
     return resp.result.job_id
 
 
-# ---------- Block Read (port 9209) ----------
+# ---------- Block Read ----------
 
 def _block_pb(block) -> "common_pb2.Block":
     pb = common_pb2.Block()
@@ -129,7 +129,7 @@ def get_state(table_id: str, state_id, current_block=None) -> dict:
     return rows[0] if rows else None
 
 
-# ---------- L2 BlockRead (port 9210) ----------
+# ---------- L2 BlockRead ----------
 
 def get_block_rows(table_id: str, block) -> list:
     stub = l2_pb2_grpc.L2BlockReadServiceStub(connection.block_blockread_channel())
@@ -138,7 +138,7 @@ def get_block_rows(table_id: str, block) -> list:
     return _serde.resultset_to_rows(resp.result)
 
 
-# ---------- Block Write (port 9213) ----------
+# ---------- Block Write ----------
 
 def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
     stub = l2_pb2_grpc.BlockWriteServiceStub(connection.block_write_channel())
@@ -152,7 +152,7 @@ def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
     return resp.result.job_id
 
 
-# ---------- Time Read (port 9215) ----------
+# ---------- Time Read ----------
 
 def get_value(table_id: str, row_id: str, time_at: str) -> dict:
     """查询某对象在某时间桶时的状态。row_id / time_at 按 proto 是裸 string。"""
@@ -163,7 +163,7 @@ def get_value(table_id: str, row_id: str, time_at: str) -> dict:
     return rows[0] if rows else None
 
 
-# ---------- Time Write (port 9216) ----------
+# ---------- Time Write ----------
 
 def upsert_time_rows(table_id: str, time_at: str, rows: list, sync: bool = False) -> str:
     """往某个时间桶内批量 upsert 多行。行内若带 time_at 由服务端忽略。"""

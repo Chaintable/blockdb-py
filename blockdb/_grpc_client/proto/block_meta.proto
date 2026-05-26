@@ -4,7 +4,7 @@ package meta.block.v1;
 
 option go_package = "github.com/Chaintable/blockdb/proto/meta/block/v1;blockmetav1";
 
-// ---------- BlockMetaService (dev2 port 9206) ----------
+// ---------- BlockMetaService ----------
 
 service BlockMetaService {
   rpc GetBlockTable(GetBlockTableRequest) returns (GetBlockTableResponse);

@@ -26,7 +26,7 @@ if _version_not_supported:
 
 
 class TableReadServiceStub(object):
-    """---------- TableReadService (dev2 port 9207) ----------
+    """---------- TableReadService ----------
 
     """
 
@@ -54,7 +54,7 @@ class TableReadServiceStub(object):
 
 
 class TableReadServiceServicer(object):
-    """---------- TableReadService (dev2 port 9207) ----------
+    """---------- TableReadService ----------
 
     """
 
@@ -103,7 +103,7 @@ def add_TableReadServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class TableReadService(object):
-    """---------- TableReadService (dev2 port 9207) ----------
+    """---------- TableReadService ----------
 
     """
 
@@ -190,7 +190,7 @@ class TableReadService(object):
 
 
 class TableWriteServiceStub(object):
-    """---------- TableWriteService (dev2 port 9208) ----------
+    """---------- TableWriteService ----------
 
     """
 
@@ -213,7 +213,7 @@ class TableWriteServiceStub(object):
 
 
 class TableWriteServiceServicer(object):
-    """---------- TableWriteService (dev2 port 9208) ----------
+    """---------- TableWriteService ----------
 
     """
 
@@ -251,7 +251,7 @@ def add_TableWriteServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class TableWriteService(object):
-    """---------- TableWriteService (dev2 port 9208) ----------
+    """---------- TableWriteService ----------
 
     """
 
@@ -311,7 +311,7 @@ class TableWriteService(object):
 
 
 class TableScanServiceStub(object):
-    """---------- TableScanService (dev2 port 9211) ----------
+    """---------- TableScanService ----------
 
     """
 
@@ -329,7 +329,7 @@ class TableScanServiceStub(object):
 
 
 class TableScanServiceServicer(object):
-    """---------- TableScanService (dev2 port 9211) ----------
+    """---------- TableScanService ----------
 
     """
 
@@ -356,7 +356,7 @@ def add_TableScanServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class TableScanService(object):
-    """---------- TableScanService (dev2 port 9211) ----------
+    """---------- TableScanService ----------
 
     """
 
@@ -389,7 +389,7 @@ class TableScanService(object):
 
 
 class TableSubscribeServiceStub(object):
-    """---------- TableSubscribeService (dev2 port 9212) ----------
+    """---------- TableSubscribeService ----------
 
     """
 
@@ -407,7 +407,7 @@ class TableSubscribeServiceStub(object):
 
 
 class TableSubscribeServiceServicer(object):
-    """---------- TableSubscribeService (dev2 port 9212) ----------
+    """---------- TableSubscribeService ----------
 
     """
 
@@ -434,7 +434,7 @@ def add_TableSubscribeServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class TableSubscribeService(object):
-    """---------- TableSubscribeService (dev2 port 9212) ----------
+    """---------- TableSubscribeService ----------
 
     """
 
