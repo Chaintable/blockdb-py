@@ -48,11 +48,10 @@ _K8S_HOSTS = {
     "table_subscribe": "blockdb-table-subscribe-dev-35fd1a9f2812b61b.elb.ap-northeast-1.amazonaws.com",
     "block_write":     "blockdb-block-write-dev-55eda7132ec84bb8.elb.ap-northeast-1.amazonaws.com",
     "block_subscribe": "blockdb-block-subscribe-dev-bf967aa7119c4b18.elb.ap-northeast-1.amazonaws.com",
-    # TODO(time table): 服务端 time read/write 服务发布后填 ELB 域名（在此之前仅
-    # 支持 BLOCKDB_HOST 单 host 多端口模式或 per-service ENDPOINT 覆盖）。
-    "time_read":       "TODO-time-read-elb.PLACEHOLDER",
-    "time_write":      "TODO-time-write-elb.PLACEHOLDER",
-    "time_meta":       "TODO-time-meta-elb.PLACEHOLDER",
+    "time_read":       "blockdb-time-read-dev-128ea27cc7e21f3c.elb.ap-northeast-1.amazonaws.com",
+    "time_write":      "blockdb-time-write-dev-9a633249ba49768e.elb.ap-northeast-1.amazonaws.com",
+    # TimeMetaService 与 BlockMetaService 共用 L2 meta 部署，复用 block_meta ELB。
+    "time_meta":       "blockdb-l2-meta-dev-3337bb0b05f47040.elb.ap-northeast-1.amazonaws.com",
 }
 
 # gRPC 默认 max_receive_message_length = 4MB，对 trace.eth 这种大表 SELECT *
