@@ -5,7 +5,9 @@
   BlockMetaService  (meta.block.v1)
   TimeMetaService   (meta.time.v1) —— 与 BlockMetaService 共用 L2 meta 部署
 
-返回值统一转 Python dict，方便上层把 Table.meta / BlockTable.meta / TimeTable.meta 接进来。
+返回值统一转 Python dict。属于内部进阶接口（建表 / 改 schema / 列表 / 删表），
+对用户 SDK 不暴露——`Table.meta` / `BlockTable.meta` / `TimeTable.meta` 三个 property
+都统一抛 NotImplementedError，需要时只能从这里走。
 """
 
 import blockdb._grpc_client as grpc_client  # noqa: F401  # pb2 path 注入
