@@ -25,5 +25,12 @@ class TimeTable:
 
     @property
     def meta(self):
-        """返回 TimeMetaService.GetTimeTable 的 dict（time_table / time_columns / derived_tables）。"""
-        return _client.get_time_table(self.name)
+        """与 Table.meta / BlockTable.meta 一致，对用户隐藏 meta service。
+
+        如确实需要拿元数据，请走 `blockdb._grpc_client.blockdb.get_time_table(name)`
+        （内部进阶接口，非用户 API）。
+        """
+        raise NotImplementedError(
+            "TimeTable.meta is not exposed to users; "
+            "use blockdb._grpc_client.blockdb.get_time_table(name) instead."
+        )
