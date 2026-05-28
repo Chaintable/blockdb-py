@@ -69,9 +69,14 @@ def _try_open():
 
 
 def _emit(operation: str, payload: dict) -> str:
-    """序列化 payload 为一行 JSON 写到 FIFO。返回占位 job_id 保持 dispatcher 契约。"""
-    payload["operation"] = operation
-    line = json.dumps(payload, ensure_ascii=False, default=_json_default) + "\n"
+    """序列化 payload 为一行 JSON 写到 FIFO。返回占位 job_id 保持 dispatcher 契约。
+
+    operation 字段永远排在 JSON 第一位，便于 tail 时一眼区分操作类型。
+    """
+    line = json.dumps(
+        {"operation": operation, **payload},
+        ensure_ascii=False, default=_json_default,
+    ) + "\n"
     data = line.encode("utf-8")
 
     global _fd
