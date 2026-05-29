@@ -6,16 +6,6 @@
 
 ---
 
-## 安装
-
-```bash
-pip install git+https://github.com/Chaintable/blockdb-py.git@main
-```
-
-环境开箱即用，无需配置 host：SDK 内置了 dev 集群每个 service 的 endpoint。
-
----
-
 ## 🚀 3 分钟快速上手 (Quick Start)
 
 最常见的动作是：拿到一张表，按主键查一行。
@@ -235,6 +225,7 @@ print(align_time_at("2026-05-18 17:04:59"))   # -> "2026-05-18 17:05:00"
 - 结果 < 10k 行 → `scan`，省心。
 - 结果 > 10k 行，或你不知道有多大 → `scan_iter` 包一层 `for` 循环。
 - 处理完每一批就丢弃，**不要把 generator 用 `list(...)` 强转**，那等于退化成 `scan`。
+- **SQL 不能写分号 `;`**：一次只能执行一条语句，不支持多 SQL 拼接，去掉结尾分号即可。
 
 ```python
 # ✅ 正确：内存稳定
@@ -318,8 +309,59 @@ job_id = events.upsert_rows([{"id": "evt_001", "name": "login"}])
 
 ---
 
-## 📖 更多文档
+## 📚 附录：BlockDB 概念速查
 
-- **[完整 API 字典 → `docs/api_reference.md`](docs/api_reference.md)**：每个方法的签名、入参、返回值、示例值。
-- `docs/blockdb_proto_full.md` —— 服务端 proto 全集（一般用不到）。
-- `docs/timetable/timetable.md` —— TimeTable 设计文档。
+> 看不懂上面的 L1 / L2 / BlockTable / TimeTable 在说什么？这一节把核心概念一次讲清，供随时回来查。
+
+### BlockDB 是什么
+
+BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**，同时**就是在线库**（不再需要先离线 ETL 再导出）。它解决链上数据三大痛点：**状态难追溯**、**事件难同步**（跨区块有处理顺序要求）、**链路太长**（要自建 ETL 队列）。对用户**只暴露 SDK API，不暴露 SQL**。
+
+### 两层架构（L1/L2 = Online/Onchain）
+
+| 层 | 别名 | SDK 类 | 职责 |
+|----|------|--------|------|
+| **L1** | Online / 存储层 | `Table` | 普通在线表，高吞吐读写。既存非链上业务数据，也作为 L2 表的物理存储底座。 |
+| **L2** | Onchain / 业务抽象层 | `BlockTable` / `TimeTable` | 为链上数据定制的逻辑表，感知 `blockHeight` / `blockId` / 分叉(reorg) / 共识高度。**本身不存数据**。 |
+
+> 「L1/L2」与设计文档里的「Online/Onchain」是同一套东西的新旧叫法。
+
+### 影子表机制（L2 → L1 自动映射）
+
+建一张 L2 表时，BlockDB 自动在 L1 创建多张协作的普通表：
+
+| L2 类型 | L1 映射表 |
+|---|---|
+| **Block State 表**（state，随高度更新、保留历史快照） | 主表（最新值）、`_archive`（历史高度值）、`_height`（处理进度/共识高度） |
+| **Block Event 表**（event，发生即不可变、只追加） | 主表（原始事件）、`_height`。**不维护 `_archive`** |
+| **TimeTable** | 主表（latest）、`_archive`（历史，复合主键 `(id,time_at)`） |
+
+> ⚠️ 子表名是**下划线**前缀：`<l2_name>._archive` / `<l2_name>._height`。
+> **双重操作**：既能用 L2 语义 API（按区块原子写、按区块/时刻读），也能用 `Table(...)` 绕到底层影子表做行级访问（通常只读，如查 `_height`）。
+
+### BlockTable —— 区块维度
+
+按**区块高度**变化。读取自动注入 `height <= 目标高度`，保证不穿越共识。
+- `get_event` / `get_state`：以 block 为锚点（None=最新）查事件 / 状态快照。
+- `get_block_rows(block)`：取某高度整块所有行。
+- `upsert_block(block, rows)`：按区块**原子**写入。
+- `Block` = `{id, height, timestamp}`，是 L2 对外数据单位。
+
+### 事件订阅 —— "虚拟智能合约"范式
+
+每次写区块成功，BlockDB 自动产出 **BlockWriteEvent**（含表名、Block 信息、Data Hash）。`Subscribe.listen()` 是无限生成器、断连自动重连，逐个 yield `(table_id, Block)`，实现"生产→通知→消费"闭环——业务代码像虚拟合约一样跟着区块心跳运行，还能从已建模的主题表起订，把链路变成表到表的 ETL 流水线。
+
+### Aligned —— 多表高度对齐
+
+状态机：trigger 表（`loose_align`）全部在高度 H ready **且** 每个 depends 表（`strict_align`）共识高度 ≥ H 才放行该 H 的 Block，每个高度只 yield 一次。**共识高度** = `_height` 区间表合并后"第一个 gap 之前的最高高度"。
+
+### TimeTable —— 物理时间维度
+
+按**物理时间**变化的状态序列。时间桶固定 60s，读写都「向后取整、秒归零」对齐，口径一致。表结构固定 `{id, time_at, value}`。历史数据自动压缩（越久远桶越粗：1min→1h→1d；相邻点变化 <0.1% 不重复记录）。
+
+### Reorg 免维护
+
+链重组对用户透明：BlockDB 自动撤销失效区块的数据更改，多表写入原子化，无需自己处理一致性。
+
+> 💡 **scan 的 SQL 不允许写分号 `;`**——一次只能执行一条 SQL，不支持多语句拼接。`scan` / `scan_iter` 传入的语句去掉结尾分号即可。
+
