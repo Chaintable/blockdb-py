@@ -4,7 +4,7 @@
 本模块只负责写；不创建、不读、不清理。
 
 每次写入一条 JSON 行（结尾 `\\n`）：
-    {"table_id":"tbl_abc","operation":"upsert_rows","row_count":N,"row_sample":[<前 10 条>]}
+    {"table_id":"tbl_abc","operation":"upsert_rows","rows_count":N,"rows_sample":[<前 10 条>]}
 
 operation ∈ {upsert_rows, upsert_block, upsert_time_rows, delete_rows}。
 
@@ -24,7 +24,7 @@ import os
 import threading
 
 _ENV_FIFO_PATH = "TABLE_WRITE_FIFO_PATH"
-_PREVIEW_LIMIT = 10  # row_sample 字段只放前 10 项
+_PREVIEW_LIMIT = 10  # rows_sample 字段只放前 10 项
 
 _lock = threading.Lock()
 _fd = None  # 缓存的 FIFO 写 fd；None 表示未打开或上次写失败需重开
@@ -103,8 +103,8 @@ def log_upsert_rows(table_id, rows):
     rows = list(rows or [])
     return _emit("upsert_rows", {
         "table_id": table_id,
-        "row_count": len(rows),
-        "row_sample": rows[:_PREVIEW_LIMIT],
+        "rows_count": len(rows),
+        "rows_sample": rows[:_PREVIEW_LIMIT],
     })
 
 
@@ -112,8 +112,8 @@ def log_delete_rows(table_id, row_ids):
     ids = list(row_ids or [])
     return _emit("delete_rows", {
         "table_id": table_id,
-        "row_count": len(ids),
-        "row_sample": ids[:_PREVIEW_LIMIT],
+        "rows_count": len(ids),
+        "rows_sample": ids[:_PREVIEW_LIMIT],
     })
 
 
@@ -121,8 +121,8 @@ def log_upsert_block(table_id, rows):
     rows = list(rows or [])
     return _emit("upsert_block", {
         "table_id": table_id,
-        "row_count": len(rows),
-        "row_sample": rows[:_PREVIEW_LIMIT],
+        "rows_count": len(rows),
+        "rows_sample": rows[:_PREVIEW_LIMIT],
     })
 
 
@@ -130,8 +130,8 @@ def log_upsert_time_rows(table_id, rows):
     rows = list(rows or [])
     return _emit("upsert_time_rows", {
         "table_id": table_id,
-        "row_count": len(rows),
-        "row_sample": rows[:_PREVIEW_LIMIT],
+        "rows_count": len(rows),
+        "rows_sample": rows[:_PREVIEW_LIMIT],
     })
 
 
