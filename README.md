@@ -204,7 +204,7 @@ print(align_time_at("2026-05-18 17:04:59"))   # -> "2026-05-18 17:05:00"
 
 ### 写入：`sync=True` vs `sync=False`
 
-`upsert_rows` / `upsert_block` / `upsert_time_rows` / `delete_rows` 都有 `sync` 参数：
+`upsert_rows` / `upsert_block` / `upsert_block_bundle` / `upsert_time_rows` / `delete_rows` 都有 `sync` 参数：
 
 | 模式 | 行为 | 适用场景 | 性能 |
 |------|------|----------|------|
@@ -257,7 +257,7 @@ rows = [events.get_row(i) for i in ids]
 
 开发调试时，最怕的是脏数据被误写到表里。`debug` 模式给所有**写入操作**加一道开关：
 
-> **开启后，4 类写入函数（`upsert_rows` / `upsert_block` / `upsert_time_rows` / `delete_rows`）不会真正落库**，
+> **开启后，5 类写入函数（`upsert_rows` / `upsert_block` / `upsert_block_bundle` / `upsert_time_rows` / `delete_rows`）不会真正落库**，
 > 而是把这次写入的"会写什么"序列化成一行 JSON，转发给日志系统展示（日志系统开发中）。
 >
 > 读操作完全不受影响，照常走真实 RPC。
@@ -345,6 +345,7 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 - `get_event` / `get_state`：以 block 为锚点（None=最新）查事件 / 状态快照。
 - `get_block_rows(block)`：取某高度整块所有行。
 - `upsert_block(block, rows)`：按区块**原子**写入。
+- `upsert_block_bundle(bundle, rows)`：按 `bundle`（`int64` 高度区间标识）**原子**写入一批行，不携带单个 `Block` 元信息。
 - `Block` = `{id, height, timestamp}`，是 L2 对外数据单位。
 
 ### 事件订阅 —— "虚拟智能合约"范式

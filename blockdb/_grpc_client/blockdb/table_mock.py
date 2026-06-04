@@ -130,3 +130,13 @@ def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
             key = _k(row.get("row_id") or row.get("id") or len(bucket))
             bucket[key] = row
     return _next_job_id()
+
+
+def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = False) -> str:
+    bucket = _bucket(table_id)
+    for row in rows:
+        if isinstance(row, dict):
+            row = {**row, "bundle": bundle}
+            key = _k(row.get("row_id") or row.get("id") or len(bucket))
+            bucket[key] = row
+    return _next_job_id()

@@ -25,6 +25,9 @@ class BlockTable:
     def upsert_block(self, block, rows, sync: bool = False):
         return _client.upsert_block(self.name, block, rows, sync)
 
+    def upsert_block_bundle(self, bundle, rows, sync: bool = False):
+        return _client.upsert_block_bundle(self.name, bundle, rows, sync)
+
     @property
     def meta(self):
         raise NotImplementedError("Phase 8 — Meta proto 未定稿")

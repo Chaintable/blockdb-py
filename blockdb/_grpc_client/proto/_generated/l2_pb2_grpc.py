@@ -162,6 +162,11 @@ class BlockWriteServiceStub(object):
                 request_serializer=l2__pb2.UpsertBlockRequest.SerializeToString,
                 response_deserializer=l2__pb2.UpsertBlockResponse.FromString,
                 _registered_method=True)
+        self.UpsertBlockBundle = channel.unary_unary(
+                '/blockdb.v1.BlockWriteService/UpsertBlockBundle',
+                request_serializer=l2__pb2.UpsertBlockBundleRequest.SerializeToString,
+                response_deserializer=l2__pb2.UpsertBlockBundleResponse.FromString,
+                _registered_method=True)
 
 
 class BlockWriteServiceServicer(object):
@@ -175,6 +180,12 @@ class BlockWriteServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def UpsertBlockBundle(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_BlockWriteServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -182,6 +193,11 @@ def add_BlockWriteServiceServicer_to_server(servicer, server):
                     servicer.UpsertBlock,
                     request_deserializer=l2__pb2.UpsertBlockRequest.FromString,
                     response_serializer=l2__pb2.UpsertBlockResponse.SerializeToString,
+            ),
+            'UpsertBlockBundle': grpc.unary_unary_rpc_method_handler(
+                    servicer.UpsertBlockBundle,
+                    request_deserializer=l2__pb2.UpsertBlockBundleRequest.FromString,
+                    response_serializer=l2__pb2.UpsertBlockBundleResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -213,6 +229,33 @@ class BlockWriteService(object):
             '/blockdb.v1.BlockWriteService/UpsertBlock',
             l2__pb2.UpsertBlockRequest.SerializeToString,
             l2__pb2.UpsertBlockResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def UpsertBlockBundle(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.BlockWriteService/UpsertBlockBundle',
+            l2__pb2.UpsertBlockBundleRequest.SerializeToString,
+            l2__pb2.UpsertBlockBundleResponse.FromString,
             options,
             channel_credentials,
             insecure,
