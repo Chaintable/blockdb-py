@@ -103,6 +103,12 @@ def upsert_block(table_id, block, rows, sync=False):
     return _table().upsert_block(table_id, block, rows, sync)
 
 
+def upsert_block_bundle(table_id, bundle, rows, sync=False):
+    if _debug.is_debug():
+        return _debug_log.log_upsert_block_bundle(table_id, bundle, rows)
+    return _table().upsert_block_bundle(table_id, bundle, rows, sync)
+
+
 # ---------- L2 time ----------
 
 def get_value(table_id, row_id, time_at):

@@ -152,6 +152,19 @@ def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
     return resp.result.job_id
 
 
+def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = False) -> str:
+    """按 bundle（int64 高度区间标识）批量 upsert 多行，不携带单个 Block 元信息。"""
+    stub = l2_pb2_grpc.BlockWriteServiceStub(connection.block_write_channel())
+    req = l2_pb2.UpsertBlockBundleRequest(
+        table_id=table_id,
+        bundle=bundle,
+        rows=_serde.rows_to_writerows(rows),
+        sync=sync,
+    )
+    resp = stub.UpsertBlockBundle(req)
+    return resp.result.job_id
+
+
 # ---------- Time Read ----------
 
 def get_value(table_id: str, row_id: str, time_at: str) -> dict:
