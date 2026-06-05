@@ -3,7 +3,7 @@
 from blockdb.table import Table
 from blockdb.block_table import BlockTable, Block, Aligned
 from blockdb.time_table import TimeTable
-from blockdb.column import Column, filter
+from blockdb.column import Column
 from blockdb.logical_type import LogicalType
 from blockdb import operator
 from blockdb.operator import Operator
@@ -15,7 +15,6 @@ __all__ = [
     "Aligned",
     "TimeTable",
     "Column",
-    "filter",
     "LogicalType",
     "operator",
     "Operator",

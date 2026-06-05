@@ -54,20 +54,14 @@ df = pd.DataFrame(rows)
 **示例代码**
 
 ```python
-from blockdb import Table, Column, filter
+from blockdb import Table
 
 events = Table("demo.event_log")
 
-# 用 Column + filter 拼条件
-# 等价 SQL: WHERE created_at >= 1700000000 AND name IN ('login', 'signup')
-where = filter(
-    (Column("created_at") >= 1700000000)
-    & Column("name").in_(["login", "signup"])
-)
-
 # 姿势 A：结果小（< 几万行），一次性拿
+# filters 直接写 SQL WHERE 子句字符串（服务端拼进 `... WHERE <filters> ORDER BY ...`）
 hits = events.filter_rows(
-    filters=where,
+    filters="created_at >= 1700000000 AND name IN ('login', 'signup')",
     order_by="created_at asc",
     limit=200,
 )

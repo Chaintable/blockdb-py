@@ -1,21 +1,12 @@
-"""Column + filter — AST builder, serializes to Spark Catalyst-style condition JSON.
+"""Column — 比较 / 逻辑表达式 AST builder。
 
-filter(expr) returns the **condition** subtree only; the server wraps it in
-`{operator: "Filter", condition: ..., input: <upstream>}` because input is set
-server-side from the table being filtered.
+`Column("x") > 0`、`Column("name").in_([...])` 以及 `&` / `|` / `~` 组合出表达式树
+（`_Cmp` / `_In` / `_BinLogical` / `_Not`），交给 `blockdb.operator` 序列化成 Substrait
+子集 JSON，用于 blockx 的 operator 预过滤 / 去重管道。
 
-AST node shapes:
-  Attribute: {type: "Attribute", name: str}
-  Literal:   {type: "Literal", value: any, dataType: str}
-  Comparison: {type: "EqualTo"|"NotEqualTo"|"LessThan"|"LessThanOrEqual"|
-                     "GreaterThan"|"GreaterThanOrEqual",
-               left: <Attribute>, right: <Literal>}
-  In:        {type: "In", value: <Attribute>, list: [<Literal>, ...]}
-  Logical:   {type: "And"|"Or", left: <node>, right: <node>}
-             {type: "Not", child: <node>}
+注：L1 表的条件读取（`Table.filter_rows(filters=...)` / `scan`）直接传 SQL `WHERE`
+字符串，不经过这里。
 """
-
-import json
 
 
 def _infer_data_type(v) -> str:
@@ -147,15 +138,3 @@ class Column:
 
     def __repr__(self):
         return f"Column({self.name!r})"
-
-
-def filter(expr) -> str:
-    """Serialize an expression to the Catalyst-style condition JSON string.
-
-    Returns the **condition** node only — server wraps it in `{operator: "Filter", ...}`.
-    """
-    if isinstance(expr, _Expr):
-        return json.dumps(expr.to_dict())
-    if isinstance(expr, str):
-        return expr
-    raise TypeError(f"filter() expects a Column expression or str, got {type(expr)}")
