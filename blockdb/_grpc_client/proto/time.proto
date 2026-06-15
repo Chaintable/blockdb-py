@@ -6,12 +6,8 @@ option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
 
 import "common.proto";
 
-// ==========================================================================
-// Time ReadService
-// ==========================================================================
-service TimeReadService {
-  rpc GetValue(GetValueRequest) returns (GetValueResponse);
-}
+// service 定义见 service.proto（dev1 合并后 GetValue 归 ReadService、
+// UpsertTimeRows 归 WriteService）；本文件只保留 TimeTable 相关的消息体。
 
 message GetValueRequest {
   string table_id = 1;
@@ -21,13 +17,6 @@ message GetValueRequest {
 
 message GetValueResponse {
   ResultSet result = 1;
-}
-
-// ==========================================================================
-// Time WriteService
-// ==========================================================================
-service TimeWriteService {
-  rpc UpsertTimeRows(UpsertTimeRowsRequest) returns (UpsertTimeRowsResponse);
 }
 
 message UpsertTimeRowsRequest {

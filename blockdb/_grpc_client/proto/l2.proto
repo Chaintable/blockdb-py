@@ -6,12 +6,8 @@ option go_package = "github.com/pingcap/tiproxy/proto/blockdb/v1;blockdbv1";
 
 import "common.proto";
 
-// ---------- BlockReadService ----------
-
-service BlockReadService {
-  rpc GetEvent(GetEventRequest) returns (GetEventResponse);
-  rpc GetState(GetStateRequest) returns (GetStateResponse);
-}
+// service 定义见 service.proto（dev1 合并后的 ReadService/WriteService/
+// BlockReadService/SubscribeService）；本文件只保留 L2 区块相关的消息体。
 
 message GetEventRequest {
   string table_id = 1;
@@ -31,13 +27,6 @@ message GetStateRequest {
 
 message GetStateResponse {
   ResultSet result = 1;
-}
-
-// ---------- BlockWriteService ----------
-
-service BlockWriteService {
-  rpc UpsertBlock(UpsertBlockRequest) returns (UpsertBlockResponse);
-  rpc UpsertBlockBundle(UpsertBlockBundleRequest) returns (UpsertBlockBundleResponse);
 }
 
 message UpsertBlockRequest {
@@ -62,12 +51,6 @@ message UpsertBlockBundleResponse {
   WriteResult result = 1;
 }
 
-// ---------- L2BlockReadService ----------
-
-service L2BlockReadService {
-  rpc GetBlockRows(GetBlockRowsRequest) returns (GetBlockRowsResponse);
-}
-
 message GetBlockRowsRequest {
   string table_id = 1;
   Block block = 2;
@@ -75,12 +58,6 @@ message GetBlockRowsRequest {
 
 message GetBlockRowsResponse {
   ResultSet result = 1;
-}
-
-// ---------- BlockSubscribeService ----------
-
-service BlockSubscribeService {
-  rpc Subscribe(BlockSubscribeRequest) returns (stream BlockSubscribeEvent);
 }
 
 message BlockSubscribeRequest {

@@ -1,34 +1,38 @@
 """gRPC channel 工厂.
 
-blockDB 完全部署在 dev k8s：每个 service 一个 ELB（域名各不相同），统一在 :80
-暴露 gRPC。auth / TLS 留到 Phase 8 (Q6)。
+blockDB 各 service 部署在同一台 dev1 联调 server（172.24.163.216），按 service 拆
+端口暴露 gRPC（端口对照 docs/修改endpoint/BlockDB Dev1 联调环境对接文档 V2.md）。
+auth / TLS 留到 Phase 8 (Q6)。
 
 endpoint 解析顺序：
   显式参数 endpoint
   > 环境变量 BLOCKDB_<KIND>_ENDPOINT（单 service 覆盖，用于 staging / 临时调试）
-  > 默认 per-service ELB
+  > 默认 dev1 server host:port
 """
 
 import os
 import grpc
 
-# dev k8s 集群：每个 service 一个 ELB，统一在 :80 暴露 gRPC。切换正式环境时改这里即可。
-_K8S_PORT = 80
-_K8S_HOSTS = {
-    "table_meta":      "blockdb-l1-meta-dev-6df16699ea34402e.elb.ap-northeast-1.amazonaws.com",
-    "block_meta":      "blockdb-l2-meta-dev-3337bb0b05f47040.elb.ap-northeast-1.amazonaws.com",
-    "table_read":      "blockdb-table-read-dev-92185ae71a2f9db4.elb.ap-northeast-1.amazonaws.com",
-    "table_write":     "blockdb-table-write-dev-60e4db776b67149f.elb.ap-northeast-1.amazonaws.com",
-    "block_read":      "blockdb-block-read-dev-7bf729b425df9ad2.elb.ap-northeast-1.amazonaws.com",
-    "block_blockread": "blockdb-l2-block-read-dev-ce392ac7664d9ffa.elb.ap-northeast-1.amazonaws.com",
-    "table_scan":      "blockdb-table-scan-dev-925a86440186e301.elb.ap-northeast-1.amazonaws.com",
-    "table_subscribe": "blockdb-table-subscribe-dev-35fd1a9f2812b61b.elb.ap-northeast-1.amazonaws.com",
-    "block_write":     "blockdb-block-write-dev-55eda7132ec84bb8.elb.ap-northeast-1.amazonaws.com",
-    "block_subscribe": "blockdb-block-subscribe-dev-bf967aa7119c4b18.elb.ap-northeast-1.amazonaws.com",
-    "time_read":       "blockdb-time-read-dev-128ea27cc7e21f3c.elb.ap-northeast-1.amazonaws.com",
-    "time_write":      "blockdb-time-write-dev-9a633249ba49768e.elb.ap-northeast-1.amazonaws.com",
-    # TimeMetaService 与 BlockMetaService 共用 L2 meta 部署，复用 block_meta ELB。
-    "time_meta":       "blockdb-l2-meta-dev-3337bb0b05f47040.elb.ap-northeast-1.amazonaws.com",
+# dev1 联调 server：所有 service 同一 host，按 service 拆端口。切换环境时改这里即可。
+# 端口对照 docs/修改endpoint/BlockDB Dev1 联调环境对接文档 V2.md。
+_SERVER_HOST = "172.24.163.216"
+_SERVER_PORTS = {
+    # ── meta 三件套 ──────────────────────────────────────────────
+    "table_meta":      9305,  # Table Meta Server    meta.v1.TableMetaService
+    "block_meta":      9306,  # Block Meta Server    meta.block.v1.BlockMetaService
+    "time_meta":       9309,  # Time Meta Server     meta.time.v1.TimeMetaService
+    # ── Read API（GetRow/BatchGetRows/FilterRows/GetEvent/GetState/GetValue 同端口）──
+    "table_read":      9307,  # Read API             GetRow / BatchGetRows / FilterRows
+    "block_read":      9307,  # Read API             GetEvent / GetState
+    "time_read":       9307,  # Read API             GetValue
+    # ── Write API（UpsertRows/DeleteRows/UpsertTimeRows 同端口）────
+    "table_write":     9308,  # Write API            UpsertRows / DeleteRows
+    "time_write":      9308,  # Write API            UpsertTimeRows
+    # ── 其余按 service 各自一个端口 ───────────────────────────────
+    "block_write":     9313,  # Block Write Service  UpsertBlock / UpsertBlockBundle
+    "block_blockread": 9310,  # Block Rows Read API  GetBlockRows
+    "table_scan":      9311,  # Scan API             Scan
+    "block_subscribe": 9314,  # Block Subscribe      Subscribe
 }
 
 # gRPC 默认 max_receive_message_length = 4MB，对 trace.eth 这种大表 SELECT *
@@ -44,7 +48,7 @@ _CHANNEL_OPTIONS = [
 # intercept all gRPC calls without modifying any other blockdb-py code.
 #
 # factory signature: (kind: str) -> channel-like
-# kind is one of the keys in _K8S_HOSTS above.
+# kind is one of the keys in _SERVER_PORTS above.
 # Pass None to restore the default gRPC behaviour.
 _channel_factory = None
 
@@ -52,12 +56,12 @@ _channel_factory = None
 # 链路：sdk --UDS--> proxy --TCP--> blockDB。设置了 PROXY_SOCKET_PATH（例如
 # /var/task/proxy.sock）时，下列「非 meta」服务全部走这一个 socket 打到 proxy，
 # 由 proxy 按 gRPC 方法路径 /blockdb.v1.<Service>/<Method> 转发到各后端，所以单个
-# socket 就能承载全部非 meta 服务。meta 三件套本期仍直连各自 k8s ELB。
+# socket 就能承载全部非 meta 服务。meta 三件套本期仍直连 dev1 server。
 #
 # TODO(临时, 待统一): 未来所有服务（含 meta）统一走 proxy。届时——
 #   · 读不到 PROXY_SOCKET_PATH，或
 #   · socket 连不上
-#   ——都将直接抛异常，不再像现在这样回落到 k8s 默认 endpoint（现阶段保留回落，便于过渡）。
+#   ——都将直接抛异常，不再像现在这样回落到 dev1 server 默认 endpoint（现阶段保留回落，便于过渡）。
 _PROXY_ENV = "PROXY_SOCKET_PATH"
 # meta 服务本期不走 proxy。
 _META_KINDS = frozenset({"table_meta", "block_meta", "time_meta"})
@@ -76,14 +80,14 @@ def _log_route(kind: str, target: str, via: str) -> None:
 def _target(kind: str, endpoint: str = None):
     """解析该 kind 实际要拨的 gRPC target，返回 (target, via)。
 
-    via ∈ {"proxy(UDS)", "k8s"}，仅用于路由日志。显式 endpoint（调试用）优先级最高，
+    via ∈ {"proxy(UDS)", "server"}，仅用于路由日志。显式 endpoint（调试用）优先级最高，
     会绕开 proxy。
     """
     if not endpoint and kind not in _META_KINDS:
         sock = os.environ.get(_PROXY_ENV)
         if sock:
             return f"unix:{sock}", "proxy(UDS)"
-    return _resolve(kind, endpoint), "k8s"
+    return _resolve(kind, endpoint), "server"
 
 
 def set_channel_factory(factory) -> None:
@@ -106,7 +110,7 @@ def _resolve(kind: str, endpoint: str = None) -> str:
     per_service = os.environ.get(f"BLOCKDB_{kind.upper()}_ENDPOINT")
     if per_service:
         return per_service
-    return f"{_K8S_HOSTS[kind]}:{_K8S_PORT}"
+    return f"{_SERVER_HOST}:{_SERVER_PORTS[kind]}"
 
 
 def _channel(kind: str, endpoint: str = None):
@@ -165,7 +169,3 @@ def block_meta_channel(endpoint: str = None):
 
 def table_scan_channel(endpoint: str = None):
     return _channel("table_scan", endpoint)
-
-
-def table_subscribe_channel(endpoint: str = None):
-    return _channel("table_subscribe", endpoint)
