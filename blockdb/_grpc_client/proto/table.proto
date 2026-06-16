@@ -4,10 +4,9 @@ package blockdb.v1;
 
 option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
 
+// 与服务端 blockdb/v1/table.proto 同源；service 定义见 service.proto。
+// 唯一差异：import 用扁平路径（SDK 的 proto 目录是平铺的，package 仍是 blockdb.v1）。
 import "common.proto";
-
-// service 定义见 service.proto（dev1 合并后的 ReadService/WriteService/ScanService）；
-// 本文件只保留 L1 表读写 / Scan 相关的消息体。
 
 message GetRowRequest {
   string table_id = 1;
@@ -65,4 +64,11 @@ message ScanRequest {
 
 message ScanResponse {
   ResultSet result = 1;
+}
+
+message TableSubscribeEvent {
+  string type = 1;
+  string table_id = 2;
+  repeated Value row_ids = 3;
+  int64 created_at = 4;
 }

@@ -3,8 +3,8 @@
 import grpc
 import warnings
 
-import l1_pb2 as l1__pb2
-import l2_pb2 as l2__pb2
+import block_pb2 as block__pb2
+import table_pb2 as table__pb2
 import time_pb2 as time__pb2
 
 GRPC_GENERATED_VERSION = '1.70.0'
@@ -28,8 +28,7 @@ if _version_not_supported:
 
 
 class ReadServiceStub(object):
-    """---------- Read API (port 9307) ----------
-    合并原 TableReadService + BlockReadService(GetEvent/GetState) + TimeReadService。
+    """ReadService combines L1 row reads, L2 point-in-block reads, and time table reads.
     """
 
     def __init__(self, channel):
@@ -40,28 +39,28 @@ class ReadServiceStub(object):
         """
         self.GetRow = channel.unary_unary(
                 '/blockdb.v1.ReadService/GetRow',
-                request_serializer=l1__pb2.GetRowRequest.SerializeToString,
-                response_deserializer=l1__pb2.GetRowResponse.FromString,
+                request_serializer=table__pb2.GetRowRequest.SerializeToString,
+                response_deserializer=table__pb2.GetRowResponse.FromString,
                 _registered_method=True)
         self.BatchGetRows = channel.unary_unary(
                 '/blockdb.v1.ReadService/BatchGetRows',
-                request_serializer=l1__pb2.BatchGetRowsRequest.SerializeToString,
-                response_deserializer=l1__pb2.BatchGetRowsResponse.FromString,
+                request_serializer=table__pb2.BatchGetRowsRequest.SerializeToString,
+                response_deserializer=table__pb2.BatchGetRowsResponse.FromString,
                 _registered_method=True)
         self.FilterRows = channel.unary_unary(
                 '/blockdb.v1.ReadService/FilterRows',
-                request_serializer=l1__pb2.FilterRowsRequest.SerializeToString,
-                response_deserializer=l1__pb2.FilterRowsResponse.FromString,
+                request_serializer=table__pb2.FilterRowsRequest.SerializeToString,
+                response_deserializer=table__pb2.FilterRowsResponse.FromString,
                 _registered_method=True)
         self.GetEvent = channel.unary_unary(
                 '/blockdb.v1.ReadService/GetEvent',
-                request_serializer=l2__pb2.GetEventRequest.SerializeToString,
-                response_deserializer=l2__pb2.GetEventResponse.FromString,
+                request_serializer=block__pb2.GetEventRequest.SerializeToString,
+                response_deserializer=block__pb2.GetEventResponse.FromString,
                 _registered_method=True)
         self.GetState = channel.unary_unary(
                 '/blockdb.v1.ReadService/GetState',
-                request_serializer=l2__pb2.GetStateRequest.SerializeToString,
-                response_deserializer=l2__pb2.GetStateResponse.FromString,
+                request_serializer=block__pb2.GetStateRequest.SerializeToString,
+                response_deserializer=block__pb2.GetStateResponse.FromString,
                 _registered_method=True)
         self.GetValue = channel.unary_unary(
                 '/blockdb.v1.ReadService/GetValue',
@@ -71,8 +70,7 @@ class ReadServiceStub(object):
 
 
 class ReadServiceServicer(object):
-    """---------- Read API (port 9307) ----------
-    合并原 TableReadService + BlockReadService(GetEvent/GetState) + TimeReadService。
+    """ReadService combines L1 row reads, L2 point-in-block reads, and time table reads.
     """
 
     def GetRow(self, request, context):
@@ -116,28 +114,28 @@ def add_ReadServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'GetRow': grpc.unary_unary_rpc_method_handler(
                     servicer.GetRow,
-                    request_deserializer=l1__pb2.GetRowRequest.FromString,
-                    response_serializer=l1__pb2.GetRowResponse.SerializeToString,
+                    request_deserializer=table__pb2.GetRowRequest.FromString,
+                    response_serializer=table__pb2.GetRowResponse.SerializeToString,
             ),
             'BatchGetRows': grpc.unary_unary_rpc_method_handler(
                     servicer.BatchGetRows,
-                    request_deserializer=l1__pb2.BatchGetRowsRequest.FromString,
-                    response_serializer=l1__pb2.BatchGetRowsResponse.SerializeToString,
+                    request_deserializer=table__pb2.BatchGetRowsRequest.FromString,
+                    response_serializer=table__pb2.BatchGetRowsResponse.SerializeToString,
             ),
             'FilterRows': grpc.unary_unary_rpc_method_handler(
                     servicer.FilterRows,
-                    request_deserializer=l1__pb2.FilterRowsRequest.FromString,
-                    response_serializer=l1__pb2.FilterRowsResponse.SerializeToString,
+                    request_deserializer=table__pb2.FilterRowsRequest.FromString,
+                    response_serializer=table__pb2.FilterRowsResponse.SerializeToString,
             ),
             'GetEvent': grpc.unary_unary_rpc_method_handler(
                     servicer.GetEvent,
-                    request_deserializer=l2__pb2.GetEventRequest.FromString,
-                    response_serializer=l2__pb2.GetEventResponse.SerializeToString,
+                    request_deserializer=block__pb2.GetEventRequest.FromString,
+                    response_serializer=block__pb2.GetEventResponse.SerializeToString,
             ),
             'GetState': grpc.unary_unary_rpc_method_handler(
                     servicer.GetState,
-                    request_deserializer=l2__pb2.GetStateRequest.FromString,
-                    response_serializer=l2__pb2.GetStateResponse.SerializeToString,
+                    request_deserializer=block__pb2.GetStateRequest.FromString,
+                    response_serializer=block__pb2.GetStateResponse.SerializeToString,
             ),
             'GetValue': grpc.unary_unary_rpc_method_handler(
                     servicer.GetValue,
@@ -153,8 +151,7 @@ def add_ReadServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class ReadService(object):
-    """---------- Read API (port 9307) ----------
-    合并原 TableReadService + BlockReadService(GetEvent/GetState) + TimeReadService。
+    """ReadService combines L1 row reads, L2 point-in-block reads, and time table reads.
     """
 
     @staticmethod
@@ -172,8 +169,8 @@ class ReadService(object):
             request,
             target,
             '/blockdb.v1.ReadService/GetRow',
-            l1__pb2.GetRowRequest.SerializeToString,
-            l1__pb2.GetRowResponse.FromString,
+            table__pb2.GetRowRequest.SerializeToString,
+            table__pb2.GetRowResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -199,8 +196,8 @@ class ReadService(object):
             request,
             target,
             '/blockdb.v1.ReadService/BatchGetRows',
-            l1__pb2.BatchGetRowsRequest.SerializeToString,
-            l1__pb2.BatchGetRowsResponse.FromString,
+            table__pb2.BatchGetRowsRequest.SerializeToString,
+            table__pb2.BatchGetRowsResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -226,8 +223,8 @@ class ReadService(object):
             request,
             target,
             '/blockdb.v1.ReadService/FilterRows',
-            l1__pb2.FilterRowsRequest.SerializeToString,
-            l1__pb2.FilterRowsResponse.FromString,
+            table__pb2.FilterRowsRequest.SerializeToString,
+            table__pb2.FilterRowsResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -253,8 +250,8 @@ class ReadService(object):
             request,
             target,
             '/blockdb.v1.ReadService/GetEvent',
-            l2__pb2.GetEventRequest.SerializeToString,
-            l2__pb2.GetEventResponse.FromString,
+            block__pb2.GetEventRequest.SerializeToString,
+            block__pb2.GetEventResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -280,8 +277,8 @@ class ReadService(object):
             request,
             target,
             '/blockdb.v1.ReadService/GetState',
-            l2__pb2.GetStateRequest.SerializeToString,
-            l2__pb2.GetStateResponse.FromString,
+            block__pb2.GetStateRequest.SerializeToString,
+            block__pb2.GetStateResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -321,8 +318,7 @@ class ReadService(object):
 
 
 class WriteServiceStub(object):
-    """---------- Write API (port 9308) / Block Write Service (port 9313) ----------
-    合并原 TableWriteService + BlockWriteService + TimeWriteService。
+    """WriteService combines L1 row writes, L2 block writes, and time table writes.
     """
 
     def __init__(self, channel):
@@ -333,23 +329,23 @@ class WriteServiceStub(object):
         """
         self.UpsertRows = channel.unary_unary(
                 '/blockdb.v1.WriteService/UpsertRows',
-                request_serializer=l1__pb2.UpsertRowsRequest.SerializeToString,
-                response_deserializer=l1__pb2.UpsertRowsResponse.FromString,
+                request_serializer=table__pb2.UpsertRowsRequest.SerializeToString,
+                response_deserializer=table__pb2.UpsertRowsResponse.FromString,
                 _registered_method=True)
         self.DeleteRows = channel.unary_unary(
                 '/blockdb.v1.WriteService/DeleteRows',
-                request_serializer=l1__pb2.DeleteRowsRequest.SerializeToString,
-                response_deserializer=l1__pb2.DeleteRowsResponse.FromString,
+                request_serializer=table__pb2.DeleteRowsRequest.SerializeToString,
+                response_deserializer=table__pb2.DeleteRowsResponse.FromString,
                 _registered_method=True)
         self.UpsertBlock = channel.unary_unary(
                 '/blockdb.v1.WriteService/UpsertBlock',
-                request_serializer=l2__pb2.UpsertBlockRequest.SerializeToString,
-                response_deserializer=l2__pb2.UpsertBlockResponse.FromString,
+                request_serializer=block__pb2.UpsertBlockRequest.SerializeToString,
+                response_deserializer=block__pb2.UpsertBlockResponse.FromString,
                 _registered_method=True)
         self.UpsertBlockBundle = channel.unary_unary(
                 '/blockdb.v1.WriteService/UpsertBlockBundle',
-                request_serializer=l2__pb2.UpsertBlockBundleRequest.SerializeToString,
-                response_deserializer=l2__pb2.UpsertBlockBundleResponse.FromString,
+                request_serializer=block__pb2.UpsertBlockBundleRequest.SerializeToString,
+                response_deserializer=block__pb2.UpsertBlockBundleResponse.FromString,
                 _registered_method=True)
         self.UpsertTimeRows = channel.unary_unary(
                 '/blockdb.v1.WriteService/UpsertTimeRows',
@@ -359,8 +355,7 @@ class WriteServiceStub(object):
 
 
 class WriteServiceServicer(object):
-    """---------- Write API (port 9308) / Block Write Service (port 9313) ----------
-    合并原 TableWriteService + BlockWriteService + TimeWriteService。
+    """WriteService combines L1 row writes, L2 block writes, and time table writes.
     """
 
     def UpsertRows(self, request, context):
@@ -398,23 +393,23 @@ def add_WriteServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'UpsertRows': grpc.unary_unary_rpc_method_handler(
                     servicer.UpsertRows,
-                    request_deserializer=l1__pb2.UpsertRowsRequest.FromString,
-                    response_serializer=l1__pb2.UpsertRowsResponse.SerializeToString,
+                    request_deserializer=table__pb2.UpsertRowsRequest.FromString,
+                    response_serializer=table__pb2.UpsertRowsResponse.SerializeToString,
             ),
             'DeleteRows': grpc.unary_unary_rpc_method_handler(
                     servicer.DeleteRows,
-                    request_deserializer=l1__pb2.DeleteRowsRequest.FromString,
-                    response_serializer=l1__pb2.DeleteRowsResponse.SerializeToString,
+                    request_deserializer=table__pb2.DeleteRowsRequest.FromString,
+                    response_serializer=table__pb2.DeleteRowsResponse.SerializeToString,
             ),
             'UpsertBlock': grpc.unary_unary_rpc_method_handler(
                     servicer.UpsertBlock,
-                    request_deserializer=l2__pb2.UpsertBlockRequest.FromString,
-                    response_serializer=l2__pb2.UpsertBlockResponse.SerializeToString,
+                    request_deserializer=block__pb2.UpsertBlockRequest.FromString,
+                    response_serializer=block__pb2.UpsertBlockResponse.SerializeToString,
             ),
             'UpsertBlockBundle': grpc.unary_unary_rpc_method_handler(
                     servicer.UpsertBlockBundle,
-                    request_deserializer=l2__pb2.UpsertBlockBundleRequest.FromString,
-                    response_serializer=l2__pb2.UpsertBlockBundleResponse.SerializeToString,
+                    request_deserializer=block__pb2.UpsertBlockBundleRequest.FromString,
+                    response_serializer=block__pb2.UpsertBlockBundleResponse.SerializeToString,
             ),
             'UpsertTimeRows': grpc.unary_unary_rpc_method_handler(
                     servicer.UpsertTimeRows,
@@ -430,8 +425,7 @@ def add_WriteServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class WriteService(object):
-    """---------- Write API (port 9308) / Block Write Service (port 9313) ----------
-    合并原 TableWriteService + BlockWriteService + TimeWriteService。
+    """WriteService combines L1 row writes, L2 block writes, and time table writes.
     """
 
     @staticmethod
@@ -449,8 +443,8 @@ class WriteService(object):
             request,
             target,
             '/blockdb.v1.WriteService/UpsertRows',
-            l1__pb2.UpsertRowsRequest.SerializeToString,
-            l1__pb2.UpsertRowsResponse.FromString,
+            table__pb2.UpsertRowsRequest.SerializeToString,
+            table__pb2.UpsertRowsResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -476,8 +470,8 @@ class WriteService(object):
             request,
             target,
             '/blockdb.v1.WriteService/DeleteRows',
-            l1__pb2.DeleteRowsRequest.SerializeToString,
-            l1__pb2.DeleteRowsResponse.FromString,
+            table__pb2.DeleteRowsRequest.SerializeToString,
+            table__pb2.DeleteRowsResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -503,8 +497,8 @@ class WriteService(object):
             request,
             target,
             '/blockdb.v1.WriteService/UpsertBlock',
-            l2__pb2.UpsertBlockRequest.SerializeToString,
-            l2__pb2.UpsertBlockResponse.FromString,
+            block__pb2.UpsertBlockRequest.SerializeToString,
+            block__pb2.UpsertBlockResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -530,8 +524,8 @@ class WriteService(object):
             request,
             target,
             '/blockdb.v1.WriteService/UpsertBlockBundle',
-            l2__pb2.UpsertBlockBundleRequest.SerializeToString,
-            l2__pb2.UpsertBlockBundleResponse.FromString,
+            block__pb2.UpsertBlockBundleRequest.SerializeToString,
+            block__pb2.UpsertBlockBundleResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -571,7 +565,7 @@ class WriteService(object):
 
 
 class ScanServiceStub(object):
-    """---------- Scan API (port 9311) ----------
+    """ScanService keeps long-running SQL scans isolated from point reads.
     """
 
     def __init__(self, channel):
@@ -582,13 +576,13 @@ class ScanServiceStub(object):
         """
         self.Scan = channel.unary_stream(
                 '/blockdb.v1.ScanService/Scan',
-                request_serializer=l1__pb2.ScanRequest.SerializeToString,
-                response_deserializer=l1__pb2.ScanResponse.FromString,
+                request_serializer=table__pb2.ScanRequest.SerializeToString,
+                response_deserializer=table__pb2.ScanResponse.FromString,
                 _registered_method=True)
 
 
 class ScanServiceServicer(object):
-    """---------- Scan API (port 9311) ----------
+    """ScanService keeps long-running SQL scans isolated from point reads.
     """
 
     def Scan(self, request, context):
@@ -602,8 +596,8 @@ def add_ScanServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'Scan': grpc.unary_stream_rpc_method_handler(
                     servicer.Scan,
-                    request_deserializer=l1__pb2.ScanRequest.FromString,
-                    response_serializer=l1__pb2.ScanResponse.SerializeToString,
+                    request_deserializer=table__pb2.ScanRequest.FromString,
+                    response_serializer=table__pb2.ScanResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -614,7 +608,7 @@ def add_ScanServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class ScanService(object):
-    """---------- Scan API (port 9311) ----------
+    """ScanService keeps long-running SQL scans isolated from point reads.
     """
 
     @staticmethod
@@ -632,8 +626,8 @@ class ScanService(object):
             request,
             target,
             '/blockdb.v1.ScanService/Scan',
-            l1__pb2.ScanRequest.SerializeToString,
-            l1__pb2.ScanResponse.FromString,
+            table__pb2.ScanRequest.SerializeToString,
+            table__pb2.ScanResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -646,8 +640,7 @@ class ScanService(object):
 
 
 class BlockReadServiceStub(object):
-    """---------- Block Rows Read API (port 9310) ----------
-    即原 L2BlockReadService。
+    """BlockReadService reads all rows for one L2 block and can be scaled independently.
     """
 
     def __init__(self, channel):
@@ -658,14 +651,13 @@ class BlockReadServiceStub(object):
         """
         self.GetBlockRows = channel.unary_unary(
                 '/blockdb.v1.BlockReadService/GetBlockRows',
-                request_serializer=l2__pb2.GetBlockRowsRequest.SerializeToString,
-                response_deserializer=l2__pb2.GetBlockRowsResponse.FromString,
+                request_serializer=block__pb2.GetBlockRowsRequest.SerializeToString,
+                response_deserializer=block__pb2.GetBlockRowsResponse.FromString,
                 _registered_method=True)
 
 
 class BlockReadServiceServicer(object):
-    """---------- Block Rows Read API (port 9310) ----------
-    即原 L2BlockReadService。
+    """BlockReadService reads all rows for one L2 block and can be scaled independently.
     """
 
     def GetBlockRows(self, request, context):
@@ -679,8 +671,8 @@ def add_BlockReadServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'GetBlockRows': grpc.unary_unary_rpc_method_handler(
                     servicer.GetBlockRows,
-                    request_deserializer=l2__pb2.GetBlockRowsRequest.FromString,
-                    response_serializer=l2__pb2.GetBlockRowsResponse.SerializeToString,
+                    request_deserializer=block__pb2.GetBlockRowsRequest.FromString,
+                    response_serializer=block__pb2.GetBlockRowsResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -691,8 +683,7 @@ def add_BlockReadServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class BlockReadService(object):
-    """---------- Block Rows Read API (port 9310) ----------
-    即原 L2BlockReadService。
+    """BlockReadService reads all rows for one L2 block and can be scaled independently.
     """
 
     @staticmethod
@@ -710,8 +701,8 @@ class BlockReadService(object):
             request,
             target,
             '/blockdb.v1.BlockReadService/GetBlockRows',
-            l2__pb2.GetBlockRowsRequest.SerializeToString,
-            l2__pb2.GetBlockRowsResponse.FromString,
+            block__pb2.GetBlockRowsRequest.SerializeToString,
+            block__pb2.GetBlockRowsResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -724,8 +715,7 @@ class BlockReadService(object):
 
 
 class SubscribeServiceStub(object):
-    """---------- Block Subscribe (port 9314) ----------
-    即原 BlockSubscribeService。
+    """SubscribeService exposes L2 block table updates.
     """
 
     def __init__(self, channel):
@@ -736,14 +726,13 @@ class SubscribeServiceStub(object):
         """
         self.Subscribe = channel.unary_stream(
                 '/blockdb.v1.SubscribeService/Subscribe',
-                request_serializer=l2__pb2.BlockSubscribeRequest.SerializeToString,
-                response_deserializer=l2__pb2.BlockSubscribeEvent.FromString,
+                request_serializer=block__pb2.BlockSubscribeRequest.SerializeToString,
+                response_deserializer=block__pb2.BlockSubscribeEvent.FromString,
                 _registered_method=True)
 
 
 class SubscribeServiceServicer(object):
-    """---------- Block Subscribe (port 9314) ----------
-    即原 BlockSubscribeService。
+    """SubscribeService exposes L2 block table updates.
     """
 
     def Subscribe(self, request, context):
@@ -757,8 +746,8 @@ def add_SubscribeServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'Subscribe': grpc.unary_stream_rpc_method_handler(
                     servicer.Subscribe,
-                    request_deserializer=l2__pb2.BlockSubscribeRequest.FromString,
-                    response_serializer=l2__pb2.BlockSubscribeEvent.SerializeToString,
+                    request_deserializer=block__pb2.BlockSubscribeRequest.FromString,
+                    response_serializer=block__pb2.BlockSubscribeEvent.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -769,8 +758,7 @@ def add_SubscribeServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class SubscribeService(object):
-    """---------- Block Subscribe (port 9314) ----------
-    即原 BlockSubscribeService。
+    """SubscribeService exposes L2 block table updates.
     """
 
     @staticmethod
@@ -788,8 +776,8 @@ class SubscribeService(object):
             request,
             target,
             '/blockdb.v1.SubscribeService/Subscribe',
-            l2__pb2.BlockSubscribeRequest.SerializeToString,
-            l2__pb2.BlockSubscribeEvent.FromString,
+            block__pb2.BlockSubscribeRequest.SerializeToString,
+            block__pb2.BlockSubscribeEvent.FromString,
             options,
             channel_credentials,
             insecure,

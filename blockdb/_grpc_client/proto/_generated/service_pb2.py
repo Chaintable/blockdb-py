@@ -22,12 +22,12 @@ _runtime_version.ValidateProtobufRuntimeVersion(
 _sym_db = _symbol_database.Default()
 
 
-import l1_pb2 as l1__pb2
-import l2_pb2 as l2__pb2
+import block_pb2 as block__pb2
+import table_pb2 as table__pb2
 import time_pb2 as time__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\rservice.proto\x12\nblockdb.v1\x1a\x08l1.proto\x1a\x08l2.proto\x1a\ntime.proto2\xc3\x03\n\x0bReadService\x12?\n\x06GetRow\x12\x19.blockdb.v1.GetRowRequest\x1a\x1a.blockdb.v1.GetRowResponse\x12Q\n\x0c\x42\x61tchGetRows\x12\x1f.blockdb.v1.BatchGetRowsRequest\x1a .blockdb.v1.BatchGetRowsResponse\x12K\n\nFilterRows\x12\x1d.blockdb.v1.FilterRowsRequest\x1a\x1e.blockdb.v1.FilterRowsResponse\x12\x45\n\x08GetEvent\x12\x1b.blockdb.v1.GetEventRequest\x1a\x1c.blockdb.v1.GetEventResponse\x12\x45\n\x08GetState\x12\x1b.blockdb.v1.GetStateRequest\x1a\x1c.blockdb.v1.GetStateResponse\x12\x45\n\x08GetValue\x12\x1b.blockdb.v1.GetValueRequest\x1a\x1c.blockdb.v1.GetValueResponse2\xb3\x03\n\x0cWriteService\x12K\n\nUpsertRows\x12\x1d.blockdb.v1.UpsertRowsRequest\x1a\x1e.blockdb.v1.UpsertRowsResponse\x12K\n\nDeleteRows\x12\x1d.blockdb.v1.DeleteRowsRequest\x1a\x1e.blockdb.v1.DeleteRowsResponse\x12N\n\x0bUpsertBlock\x12\x1e.blockdb.v1.UpsertBlockRequest\x1a\x1f.blockdb.v1.UpsertBlockResponse\x12`\n\x11UpsertBlockBundle\x12$.blockdb.v1.UpsertBlockBundleRequest\x1a%.blockdb.v1.UpsertBlockBundleResponse\x12W\n\x0eUpsertTimeRows\x12!.blockdb.v1.UpsertTimeRowsRequest\x1a\".blockdb.v1.UpsertTimeRowsResponse2J\n\x0bScanService\x12;\n\x04Scan\x12\x17.blockdb.v1.ScanRequest\x1a\x18.blockdb.v1.ScanResponse0\x01\x32\x65\n\x10\x42lockReadService\x12Q\n\x0cGetBlockRows\x12\x1f.blockdb.v1.GetBlockRowsRequest\x1a .blockdb.v1.GetBlockRowsResponse2e\n\x10SubscribeService\x12Q\n\tSubscribe\x12!.blockdb.v1.BlockSubscribeRequest\x1a\x1f.blockdb.v1.BlockSubscribeEvent0\x01\x42:Z8github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1b\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\rservice.proto\x12\nblockdb.v1\x1a\x0b\x62lock.proto\x1a\x0btable.proto\x1a\ntime.proto2\xc3\x03\n\x0bReadService\x12?\n\x06GetRow\x12\x19.blockdb.v1.GetRowRequest\x1a\x1a.blockdb.v1.GetRowResponse\x12Q\n\x0c\x42\x61tchGetRows\x12\x1f.blockdb.v1.BatchGetRowsRequest\x1a .blockdb.v1.BatchGetRowsResponse\x12K\n\nFilterRows\x12\x1d.blockdb.v1.FilterRowsRequest\x1a\x1e.blockdb.v1.FilterRowsResponse\x12\x45\n\x08GetEvent\x12\x1b.blockdb.v1.GetEventRequest\x1a\x1c.blockdb.v1.GetEventResponse\x12\x45\n\x08GetState\x12\x1b.blockdb.v1.GetStateRequest\x1a\x1c.blockdb.v1.GetStateResponse\x12\x45\n\x08GetValue\x12\x1b.blockdb.v1.GetValueRequest\x1a\x1c.blockdb.v1.GetValueResponse2\xb3\x03\n\x0cWriteService\x12K\n\nUpsertRows\x12\x1d.blockdb.v1.UpsertRowsRequest\x1a\x1e.blockdb.v1.UpsertRowsResponse\x12K\n\nDeleteRows\x12\x1d.blockdb.v1.DeleteRowsRequest\x1a\x1e.blockdb.v1.DeleteRowsResponse\x12N\n\x0bUpsertBlock\x12\x1e.blockdb.v1.UpsertBlockRequest\x1a\x1f.blockdb.v1.UpsertBlockResponse\x12`\n\x11UpsertBlockBundle\x12$.blockdb.v1.UpsertBlockBundleRequest\x1a%.blockdb.v1.UpsertBlockBundleResponse\x12W\n\x0eUpsertTimeRows\x12!.blockdb.v1.UpsertTimeRowsRequest\x1a\".blockdb.v1.UpsertTimeRowsResponse2J\n\x0bScanService\x12;\n\x04Scan\x12\x17.blockdb.v1.ScanRequest\x1a\x18.blockdb.v1.ScanResponse0\x01\x32\x65\n\x10\x42lockReadService\x12Q\n\x0cGetBlockRows\x12\x1f.blockdb.v1.GetBlockRowsRequest\x1a .blockdb.v1.GetBlockRowsResponse2e\n\x10SubscribeService\x12Q\n\tSubscribe\x12!.blockdb.v1.BlockSubscribeRequest\x1a\x1f.blockdb.v1.BlockSubscribeEvent0\x01\x42:Z8github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -35,14 +35,14 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'service_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'Z8github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1'
-  _globals['_READSERVICE']._serialized_start=62
-  _globals['_READSERVICE']._serialized_end=513
-  _globals['_WRITESERVICE']._serialized_start=516
-  _globals['_WRITESERVICE']._serialized_end=951
-  _globals['_SCANSERVICE']._serialized_start=953
-  _globals['_SCANSERVICE']._serialized_end=1027
-  _globals['_BLOCKREADSERVICE']._serialized_start=1029
-  _globals['_BLOCKREADSERVICE']._serialized_end=1130
-  _globals['_SUBSCRIBESERVICE']._serialized_start=1132
-  _globals['_SUBSCRIBESERVICE']._serialized_end=1233
+  _globals['_READSERVICE']._serialized_start=68
+  _globals['_READSERVICE']._serialized_end=519
+  _globals['_WRITESERVICE']._serialized_start=522
+  _globals['_WRITESERVICE']._serialized_end=957
+  _globals['_SCANSERVICE']._serialized_start=959
+  _globals['_SCANSERVICE']._serialized_end=1033
+  _globals['_BLOCKREADSERVICE']._serialized_start=1035
+  _globals['_BLOCKREADSERVICE']._serialized_end=1136
+  _globals['_SUBSCRIBESERVICE']._serialized_start=1138
+  _globals['_SUBSCRIBESERVICE']._serialized_end=1239
 # @@protoc_insertion_point(module_scope)

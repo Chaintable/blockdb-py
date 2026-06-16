@@ -1,6 +1,6 @@
 """Real 实现：blockDB Table RPC 封装.
 
-依赖 pb2：common / l1 / l2。Value wrap 走 _serde；ResultSet → list[dict] 同样走 _serde。
+依赖 pb2：common / table / block / time。Value wrap 走 _serde；ResultSet → list[dict] 同样走 _serde。
 Phase 4 会把 LogicalType 接入 ResultSet 反序列化（目前按 Value oneof 朴素还原）。
 
 dev1 server 把数据面合并成 ReadService/WriteService/ScanService/BlockReadService/
@@ -11,12 +11,12 @@ SubscribeService（见 proto/service.proto 与 connection.py 端口表），每�
 import blockdb._grpc_client as grpc_client  # noqa: F401  # 注入 pb2 path
 
 import common_pb2  # noqa: E402
-import l1_pb2  # noqa: E402
-import l2_pb2  # noqa: E402
+import table_pb2  # noqa: E402
+import block_pb2  # noqa: E402
 import time_pb2  # noqa: E402
 # dev1 把数据面合并成 ReadService/WriteService/ScanService/BlockReadService/
 # SubscribeService（见 proto/service.proto），所有 stub 都来自 service_pb2_grpc；
-# 请求/响应消息体仍来自 l1/l2/time_pb2。
+# 请求/响应消息体仍来自 table/block/time_pb2。
 import service_pb2_grpc  # noqa: E402
 
 from blockdb._grpc_client import connection  # noqa: E402
@@ -27,7 +27,7 @@ from blockdb._grpc_client.blockdb import _serde  # noqa: E402
 
 def get_row(table_id: str, row_id) -> dict:
     stub = service_pb2_grpc.ReadServiceStub(connection.table_read_channel())
-    req = l1_pb2.GetRowRequest(table_id=table_id, row_id=_serde.py_to_value(row_id))
+    req = table_pb2.GetRowRequest(table_id=table_id, row_id=_serde.py_to_value(row_id))
     resp = stub.GetRow(req)
     rows = _serde.resultset_to_rows(resp.result)
     return rows[0] if rows else None
@@ -35,7 +35,7 @@ def get_row(table_id: str, row_id) -> dict:
 
 def batch_get_rows(table_id: str, row_ids) -> list:
     stub = service_pb2_grpc.ReadServiceStub(connection.table_read_channel())
-    req = l1_pb2.BatchGetRowsRequest(
+    req = table_pb2.BatchGetRowsRequest(
         table_id=table_id,
         row_ids=[_serde.py_to_value(r) for r in row_ids],
     )
@@ -46,7 +46,7 @@ def batch_get_rows(table_id: str, row_ids) -> list:
 def filter_rows(table_id: str, filters: str = "", order_by: str = "",
                 limit: int = 0, offset: int = 0) -> list:
     stub = service_pb2_grpc.ReadServiceStub(connection.table_read_channel())
-    req = l1_pb2.FilterRowsRequest(
+    req = table_pb2.FilterRowsRequest(
         table_id=table_id, filters=filters, order_by=order_by,
         limit=limit, offset=offset,
     )
@@ -61,7 +61,7 @@ def scan_iter(sql: str):
     自己拼，wrapper 透传。
     """
     stub = service_pb2_grpc.ScanServiceStub(connection.table_scan_channel())
-    req = l1_pb2.ScanRequest(sql=sql)
+    req = table_pb2.ScanRequest(sql=sql)
     for resp in stub.Scan(req):
         for row in _serde.resultset_to_rows(resp.result):
             yield row
@@ -76,7 +76,7 @@ def scan(sql: str) -> list:
 
 def upsert_rows(table_id: str, rows: list, sync: bool = False) -> str:
     stub = service_pb2_grpc.WriteServiceStub(connection.table_write_channel())
-    req = l1_pb2.UpsertRowsRequest(
+    req = table_pb2.UpsertRowsRequest(
         table_id=table_id,
         rows=_serde.rows_to_writerows(rows),
         sync=sync,
@@ -87,7 +87,7 @@ def upsert_rows(table_id: str, rows: list, sync: bool = False) -> str:
 
 def delete_rows(table_id: str, row_ids, sync: bool = False) -> str:
     stub = service_pb2_grpc.WriteServiceStub(connection.table_write_channel())
-    req = l1_pb2.DeleteRowsRequest(
+    req = table_pb2.DeleteRowsRequest(
         table_id=table_id,
         row_ids=[_serde.py_to_value(r) for r in row_ids],
         sync=sync,
@@ -110,7 +110,7 @@ def _block_pb(block) -> "common_pb2.Block":
 
 def get_event(table_id: str, event_id, current_block=None) -> dict:
     stub = service_pb2_grpc.ReadServiceStub(connection.block_read_channel())
-    req = l2_pb2.GetEventRequest(
+    req = block_pb2.GetEventRequest(
         table_id=table_id,
         event_id=_serde.py_to_value(event_id),
         current_block=_block_pb(current_block),
@@ -122,7 +122,7 @@ def get_event(table_id: str, event_id, current_block=None) -> dict:
 
 def get_state(table_id: str, state_id, current_block=None) -> dict:
     stub = service_pb2_grpc.ReadServiceStub(connection.block_read_channel())
-    req = l2_pb2.GetStateRequest(
+    req = block_pb2.GetStateRequest(
         table_id=table_id,
         state_id=_serde.py_to_value(state_id),
         current_block=_block_pb(current_block),
@@ -136,7 +136,7 @@ def get_state(table_id: str, state_id, current_block=None) -> dict:
 
 def get_block_rows(table_id: str, block) -> list:
     stub = service_pb2_grpc.BlockReadServiceStub(connection.block_blockread_channel())
-    req = l2_pb2.GetBlockRowsRequest(table_id=table_id, block=_block_pb(block))
+    req = block_pb2.GetBlockRowsRequest(table_id=table_id, block=_block_pb(block))
     resp = stub.GetBlockRows(req)
     return _serde.resultset_to_rows(resp.result)
 
@@ -145,7 +145,7 @@ def get_block_rows(table_id: str, block) -> list:
 
 def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
     stub = service_pb2_grpc.WriteServiceStub(connection.block_write_channel())
-    req = l2_pb2.UpsertBlockRequest(
+    req = block_pb2.UpsertBlockRequest(
         table_id=table_id,
         block=_block_pb(block),
         rows=_serde.rows_to_writerows(rows),
@@ -158,7 +158,7 @@ def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
 def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = False) -> str:
     """按 bundle（int64 高度区间标识）批量 upsert 多行，不携带单个 Block 元信息。"""
     stub = service_pb2_grpc.WriteServiceStub(connection.block_write_channel())
-    req = l2_pb2.UpsertBlockBundleRequest(
+    req = block_pb2.UpsertBlockBundleRequest(
         table_id=table_id,
         bundle=bundle,
         rows=_serde.rows_to_writerows(rows),

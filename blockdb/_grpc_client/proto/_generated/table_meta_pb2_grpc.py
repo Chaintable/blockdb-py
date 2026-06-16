@@ -26,9 +26,7 @@ if _version_not_supported:
 
 
 class TableMetaServiceStub(object):
-    """---------- TableMetaService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def __init__(self, channel):
         """Constructor.
@@ -64,9 +62,7 @@ class TableMetaServiceStub(object):
 
 
 class TableMetaServiceServicer(object):
-    """---------- TableMetaService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def GetTable(self, request, context):
         """Missing associated documentation comment in .proto file."""
@@ -135,9 +131,7 @@ def add_TableMetaServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class TableMetaService(object):
-    """---------- TableMetaService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     @staticmethod
     def GetTable(request,

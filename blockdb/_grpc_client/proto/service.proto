@@ -4,15 +4,13 @@ package blockdb.v1;
 
 option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
 
-// dev1 联调 server 把数据面按「操作类型」合并成下列 service（见
-// docs/修改endpoint/BlockDB Dev1 联调环境对接文档 V2.md）。消息体仍沿用
-// l1/l2/time.proto 中的定义，这里只声明合并后的 service。
-import "l1.proto";
-import "l2.proto";
+// 与服务端 blockdb/v1/service.proto 同源（dev1 合并后的数据面 service）。
+// 唯一差异：import 用扁平路径（SDK 的 proto 目录是平铺的，package 仍是 blockdb.v1）。
+import "block.proto";
+import "table.proto";
 import "time.proto";
 
-// ---------- Read API (port 9307) ----------
-// 合并原 TableReadService + BlockReadService(GetEvent/GetState) + TimeReadService。
+// ReadService combines L1 row reads, L2 point-in-block reads, and time table reads.
 service ReadService {
   rpc GetRow(GetRowRequest) returns (GetRowResponse);
   rpc BatchGetRows(BatchGetRowsRequest) returns (BatchGetRowsResponse);
@@ -22,8 +20,7 @@ service ReadService {
   rpc GetValue(GetValueRequest) returns (GetValueResponse);
 }
 
-// ---------- Write API (port 9308) / Block Write Service (port 9313) ----------
-// 合并原 TableWriteService + BlockWriteService + TimeWriteService。
+// WriteService combines L1 row writes, L2 block writes, and time table writes.
 service WriteService {
   rpc UpsertRows(UpsertRowsRequest) returns (UpsertRowsResponse);
   rpc DeleteRows(DeleteRowsRequest) returns (DeleteRowsResponse);
@@ -32,19 +29,17 @@ service WriteService {
   rpc UpsertTimeRows(UpsertTimeRowsRequest) returns (UpsertTimeRowsResponse);
 }
 
-// ---------- Scan API (port 9311) ----------
+// ScanService keeps long-running SQL scans isolated from point reads.
 service ScanService {
   rpc Scan(ScanRequest) returns (stream ScanResponse);
 }
 
-// ---------- Block Rows Read API (port 9310) ----------
-// 即原 L2BlockReadService。
+// BlockReadService reads all rows for one L2 block and can be scaled independently.
 service BlockReadService {
   rpc GetBlockRows(GetBlockRowsRequest) returns (GetBlockRowsResponse);
 }
 
-// ---------- Block Subscribe (port 9314) ----------
-// 即原 BlockSubscribeService。
+// SubscribeService exposes L2 block table updates.
 service SubscribeService {
   rpc Subscribe(BlockSubscribeRequest) returns (stream BlockSubscribeEvent);
 }

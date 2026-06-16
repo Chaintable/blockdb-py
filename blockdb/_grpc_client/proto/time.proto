@@ -4,10 +4,9 @@ package blockdb.v1;
 
 option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
 
+// 与服务端 blockdb/v1/time.proto 同源；service 定义见 service.proto。
+// 唯一差异：import 用扁平路径（SDK 的 proto 目录是平铺的，package 仍是 blockdb.v1）。
 import "common.proto";
-
-// service 定义见 service.proto（dev1 合并后 GetValue 归 ReadService、
-// UpsertTimeRows 归 WriteService）；本文件只保留 TimeTable 相关的消息体。
 
 message GetValueRequest {
   string table_id = 1;
