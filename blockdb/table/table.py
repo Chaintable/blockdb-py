@@ -36,8 +36,14 @@ class Table:
         """Streaming scan：generator，逐行 yield。"""
         return _client.scan_iter(sql)
 
-    def upsert_rows(self, rows, sync: bool = False):
-        return _client.upsert_rows(self.name, rows, sync)
+    def upsert_rows(self, rows, sync: bool = False, condition=None):
+        """写入/更新行。
+
+        condition=(列名, "if_smaller"|"if_larger") 时走「条件 upsert」：行已存在时，
+        仅当新值的该列比库里更小/更大才更新（行不存在则插入），可用于只增不减的
+        余额/高度等单调写。该列不能是主键 id；整批共用同一 condition。
+        """
+        return _client.upsert_rows(self.name, rows, sync, condition)
 
     def delete_rows(self, row_ids, sync: bool = False):
         return _client.delete_rows(self.name, row_ids, sync)

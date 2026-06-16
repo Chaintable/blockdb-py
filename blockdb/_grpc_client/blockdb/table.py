@@ -74,11 +74,12 @@ def scan(sql: str) -> list:
 
 # ---------- Table Write ----------
 
-def upsert_rows(table_id: str, rows: list, sync: bool = False) -> str:
+def upsert_rows(table_id: str, rows: list, sync: bool = False, condition=None) -> str:
+    """condition=(column, "if_smaller"|"if_larger") 时走服务端条件 upsert。"""
     stub = service_pb2_grpc.WriteServiceStub(connection.table_write_channel())
     req = table_pb2.UpsertRowsRequest(
         table_id=table_id,
-        rows=_serde.rows_to_writerows(rows),
+        rows=_serde.rows_to_writerows(rows, condition=condition),
         sync=sync,
     )
     resp = stub.UpsertRows(req)
