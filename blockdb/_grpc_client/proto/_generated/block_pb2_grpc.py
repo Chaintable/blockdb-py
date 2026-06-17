@@ -3,6 +3,7 @@
 import grpc
 import warnings
 
+import block_pb2 as block__pb2
 
 GRPC_GENERATED_VERSION = '1.70.0'
 GRPC_VERSION = grpc.__version__
@@ -22,3 +23,377 @@ if _version_not_supported:
         + f' Please upgrade your grpc module to grpcio>={GRPC_GENERATED_VERSION}'
         + f' or downgrade your generated code using grpcio-tools<={GRPC_VERSION}.'
     )
+
+
+class BlockReadServiceStub(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def __init__(self, channel):
+        """Constructor.
+
+        Args:
+            channel: A grpc.Channel.
+        """
+        self.GetEvent = channel.unary_unary(
+                '/blockdb.v1.BlockReadService/GetEvent',
+                request_serializer=block__pb2.GetEventRequest.SerializeToString,
+                response_deserializer=block__pb2.GetEventResponse.FromString,
+                _registered_method=True)
+        self.GetState = channel.unary_unary(
+                '/blockdb.v1.BlockReadService/GetState',
+                request_serializer=block__pb2.GetStateRequest.SerializeToString,
+                response_deserializer=block__pb2.GetStateResponse.FromString,
+                _registered_method=True)
+
+
+class BlockReadServiceServicer(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def GetEvent(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetState(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+
+def add_BlockReadServiceServicer_to_server(servicer, server):
+    rpc_method_handlers = {
+            'GetEvent': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetEvent,
+                    request_deserializer=block__pb2.GetEventRequest.FromString,
+                    response_serializer=block__pb2.GetEventResponse.SerializeToString,
+            ),
+            'GetState': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetState,
+                    request_deserializer=block__pb2.GetStateRequest.FromString,
+                    response_serializer=block__pb2.GetStateResponse.SerializeToString,
+            ),
+    }
+    generic_handler = grpc.method_handlers_generic_handler(
+            'blockdb.v1.BlockReadService', rpc_method_handlers)
+    server.add_generic_rpc_handlers((generic_handler,))
+    server.add_registered_method_handlers('blockdb.v1.BlockReadService', rpc_method_handlers)
+
+
+ # This class is part of an EXPERIMENTAL API.
+class BlockReadService(object):
+    """Missing associated documentation comment in .proto file."""
+
+    @staticmethod
+    def GetEvent(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.BlockReadService/GetEvent',
+            block__pb2.GetEventRequest.SerializeToString,
+            block__pb2.GetEventResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetState(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.BlockReadService/GetState',
+            block__pb2.GetStateRequest.SerializeToString,
+            block__pb2.GetStateResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+
+class BlockWriteServiceStub(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def __init__(self, channel):
+        """Constructor.
+
+        Args:
+            channel: A grpc.Channel.
+        """
+        self.UpsertBlock = channel.unary_unary(
+                '/blockdb.v1.BlockWriteService/UpsertBlock',
+                request_serializer=block__pb2.UpsertBlockRequest.SerializeToString,
+                response_deserializer=block__pb2.UpsertBlockResponse.FromString,
+                _registered_method=True)
+        self.UpsertBlockBundle = channel.unary_unary(
+                '/blockdb.v1.BlockWriteService/UpsertBlockBundle',
+                request_serializer=block__pb2.UpsertBlockBundleRequest.SerializeToString,
+                response_deserializer=block__pb2.UpsertBlockBundleResponse.FromString,
+                _registered_method=True)
+
+
+class BlockWriteServiceServicer(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def UpsertBlock(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def UpsertBlockBundle(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+
+def add_BlockWriteServiceServicer_to_server(servicer, server):
+    rpc_method_handlers = {
+            'UpsertBlock': grpc.unary_unary_rpc_method_handler(
+                    servicer.UpsertBlock,
+                    request_deserializer=block__pb2.UpsertBlockRequest.FromString,
+                    response_serializer=block__pb2.UpsertBlockResponse.SerializeToString,
+            ),
+            'UpsertBlockBundle': grpc.unary_unary_rpc_method_handler(
+                    servicer.UpsertBlockBundle,
+                    request_deserializer=block__pb2.UpsertBlockBundleRequest.FromString,
+                    response_serializer=block__pb2.UpsertBlockBundleResponse.SerializeToString,
+            ),
+    }
+    generic_handler = grpc.method_handlers_generic_handler(
+            'blockdb.v1.BlockWriteService', rpc_method_handlers)
+    server.add_generic_rpc_handlers((generic_handler,))
+    server.add_registered_method_handlers('blockdb.v1.BlockWriteService', rpc_method_handlers)
+
+
+ # This class is part of an EXPERIMENTAL API.
+class BlockWriteService(object):
+    """Missing associated documentation comment in .proto file."""
+
+    @staticmethod
+    def UpsertBlock(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.BlockWriteService/UpsertBlock',
+            block__pb2.UpsertBlockRequest.SerializeToString,
+            block__pb2.UpsertBlockResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def UpsertBlockBundle(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.BlockWriteService/UpsertBlockBundle',
+            block__pb2.UpsertBlockBundleRequest.SerializeToString,
+            block__pb2.UpsertBlockBundleResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+
+class L2BlockReadServiceStub(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def __init__(self, channel):
+        """Constructor.
+
+        Args:
+            channel: A grpc.Channel.
+        """
+        self.GetBlockRows = channel.unary_unary(
+                '/blockdb.v1.L2BlockReadService/GetBlockRows',
+                request_serializer=block__pb2.GetBlockRowsRequest.SerializeToString,
+                response_deserializer=block__pb2.GetBlockRowsResponse.FromString,
+                _registered_method=True)
+
+
+class L2BlockReadServiceServicer(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def GetBlockRows(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+
+def add_L2BlockReadServiceServicer_to_server(servicer, server):
+    rpc_method_handlers = {
+            'GetBlockRows': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetBlockRows,
+                    request_deserializer=block__pb2.GetBlockRowsRequest.FromString,
+                    response_serializer=block__pb2.GetBlockRowsResponse.SerializeToString,
+            ),
+    }
+    generic_handler = grpc.method_handlers_generic_handler(
+            'blockdb.v1.L2BlockReadService', rpc_method_handlers)
+    server.add_generic_rpc_handlers((generic_handler,))
+    server.add_registered_method_handlers('blockdb.v1.L2BlockReadService', rpc_method_handlers)
+
+
+ # This class is part of an EXPERIMENTAL API.
+class L2BlockReadService(object):
+    """Missing associated documentation comment in .proto file."""
+
+    @staticmethod
+    def GetBlockRows(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.L2BlockReadService/GetBlockRows',
+            block__pb2.GetBlockRowsRequest.SerializeToString,
+            block__pb2.GetBlockRowsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+
+class BlockSubscribeServiceStub(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def __init__(self, channel):
+        """Constructor.
+
+        Args:
+            channel: A grpc.Channel.
+        """
+        self.Subscribe = channel.unary_stream(
+                '/blockdb.v1.BlockSubscribeService/Subscribe',
+                request_serializer=block__pb2.BlockSubscribeRequest.SerializeToString,
+                response_deserializer=block__pb2.BlockSubscribeEvent.FromString,
+                _registered_method=True)
+
+
+class BlockSubscribeServiceServicer(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def Subscribe(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+
+def add_BlockSubscribeServiceServicer_to_server(servicer, server):
+    rpc_method_handlers = {
+            'Subscribe': grpc.unary_stream_rpc_method_handler(
+                    servicer.Subscribe,
+                    request_deserializer=block__pb2.BlockSubscribeRequest.FromString,
+                    response_serializer=block__pb2.BlockSubscribeEvent.SerializeToString,
+            ),
+    }
+    generic_handler = grpc.method_handlers_generic_handler(
+            'blockdb.v1.BlockSubscribeService', rpc_method_handlers)
+    server.add_generic_rpc_handlers((generic_handler,))
+    server.add_registered_method_handlers('blockdb.v1.BlockSubscribeService', rpc_method_handlers)
+
+
+ # This class is part of an EXPERIMENTAL API.
+class BlockSubscribeService(object):
+    """Missing associated documentation comment in .proto file."""
+
+    @staticmethod
+    def Subscribe(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            '/blockdb.v1.BlockSubscribeService/Subscribe',
+            block__pb2.BlockSubscribeRequest.SerializeToString,
+            block__pb2.BlockSubscribeEvent.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)

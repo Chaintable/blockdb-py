@@ -4,9 +4,27 @@ package blockdb.v1;
 
 option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
 
-// 与服务端 blockdb/v1/block.proto 同源；service 定义见 service.proto。
-// 唯一差异：import 用扁平路径（SDK 的 proto 目录是平铺的，package 仍是 blockdb.v1）。
+// dev 环境为「合并前」按 service 拆分部署（见 docs/修改endpoint/blockdb dev环境部署.md），
+// 故 service 名沿用 BlockReadService/BlockWriteService/L2BlockReadService/BlockSubscribeService。
 import "common.proto";
+
+service BlockReadService {
+  rpc GetEvent(GetEventRequest) returns (GetEventResponse);
+  rpc GetState(GetStateRequest) returns (GetStateResponse);
+}
+
+service BlockWriteService {
+  rpc UpsertBlock(UpsertBlockRequest) returns (UpsertBlockResponse);
+  rpc UpsertBlockBundle(UpsertBlockBundleRequest) returns (UpsertBlockBundleResponse);
+}
+
+service L2BlockReadService {
+  rpc GetBlockRows(GetBlockRowsRequest) returns (GetBlockRowsResponse);
+}
+
+service BlockSubscribeService {
+  rpc Subscribe(BlockSubscribeRequest) returns (stream BlockSubscribeEvent);
+}
 
 message GetEventRequest {
   string table_id = 1;

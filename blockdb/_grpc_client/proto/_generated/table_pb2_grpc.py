@@ -3,6 +3,7 @@
 import grpc
 import warnings
 
+import table_pb2 as table__pb2
 
 GRPC_GENERATED_VERSION = '1.70.0'
 GRPC_VERSION = grpc.__version__
@@ -22,3 +23,348 @@ if _version_not_supported:
         + f' Please upgrade your grpc module to grpcio>={GRPC_GENERATED_VERSION}'
         + f' or downgrade your generated code using grpcio-tools<={GRPC_VERSION}.'
     )
+
+
+class TableReadServiceStub(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def __init__(self, channel):
+        """Constructor.
+
+        Args:
+            channel: A grpc.Channel.
+        """
+        self.GetRow = channel.unary_unary(
+                '/blockdb.v1.TableReadService/GetRow',
+                request_serializer=table__pb2.GetRowRequest.SerializeToString,
+                response_deserializer=table__pb2.GetRowResponse.FromString,
+                _registered_method=True)
+        self.BatchGetRows = channel.unary_unary(
+                '/blockdb.v1.TableReadService/BatchGetRows',
+                request_serializer=table__pb2.BatchGetRowsRequest.SerializeToString,
+                response_deserializer=table__pb2.BatchGetRowsResponse.FromString,
+                _registered_method=True)
+        self.FilterRows = channel.unary_unary(
+                '/blockdb.v1.TableReadService/FilterRows',
+                request_serializer=table__pb2.FilterRowsRequest.SerializeToString,
+                response_deserializer=table__pb2.FilterRowsResponse.FromString,
+                _registered_method=True)
+
+
+class TableReadServiceServicer(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def GetRow(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def BatchGetRows(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def FilterRows(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+
+def add_TableReadServiceServicer_to_server(servicer, server):
+    rpc_method_handlers = {
+            'GetRow': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetRow,
+                    request_deserializer=table__pb2.GetRowRequest.FromString,
+                    response_serializer=table__pb2.GetRowResponse.SerializeToString,
+            ),
+            'BatchGetRows': grpc.unary_unary_rpc_method_handler(
+                    servicer.BatchGetRows,
+                    request_deserializer=table__pb2.BatchGetRowsRequest.FromString,
+                    response_serializer=table__pb2.BatchGetRowsResponse.SerializeToString,
+            ),
+            'FilterRows': grpc.unary_unary_rpc_method_handler(
+                    servicer.FilterRows,
+                    request_deserializer=table__pb2.FilterRowsRequest.FromString,
+                    response_serializer=table__pb2.FilterRowsResponse.SerializeToString,
+            ),
+    }
+    generic_handler = grpc.method_handlers_generic_handler(
+            'blockdb.v1.TableReadService', rpc_method_handlers)
+    server.add_generic_rpc_handlers((generic_handler,))
+    server.add_registered_method_handlers('blockdb.v1.TableReadService', rpc_method_handlers)
+
+
+ # This class is part of an EXPERIMENTAL API.
+class TableReadService(object):
+    """Missing associated documentation comment in .proto file."""
+
+    @staticmethod
+    def GetRow(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.TableReadService/GetRow',
+            table__pb2.GetRowRequest.SerializeToString,
+            table__pb2.GetRowResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def BatchGetRows(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.TableReadService/BatchGetRows',
+            table__pb2.BatchGetRowsRequest.SerializeToString,
+            table__pb2.BatchGetRowsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def FilterRows(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.TableReadService/FilterRows',
+            table__pb2.FilterRowsRequest.SerializeToString,
+            table__pb2.FilterRowsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+
+class TableWriteServiceStub(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def __init__(self, channel):
+        """Constructor.
+
+        Args:
+            channel: A grpc.Channel.
+        """
+        self.UpsertRows = channel.unary_unary(
+                '/blockdb.v1.TableWriteService/UpsertRows',
+                request_serializer=table__pb2.UpsertRowsRequest.SerializeToString,
+                response_deserializer=table__pb2.UpsertRowsResponse.FromString,
+                _registered_method=True)
+        self.DeleteRows = channel.unary_unary(
+                '/blockdb.v1.TableWriteService/DeleteRows',
+                request_serializer=table__pb2.DeleteRowsRequest.SerializeToString,
+                response_deserializer=table__pb2.DeleteRowsResponse.FromString,
+                _registered_method=True)
+
+
+class TableWriteServiceServicer(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def UpsertRows(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DeleteRows(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+
+def add_TableWriteServiceServicer_to_server(servicer, server):
+    rpc_method_handlers = {
+            'UpsertRows': grpc.unary_unary_rpc_method_handler(
+                    servicer.UpsertRows,
+                    request_deserializer=table__pb2.UpsertRowsRequest.FromString,
+                    response_serializer=table__pb2.UpsertRowsResponse.SerializeToString,
+            ),
+            'DeleteRows': grpc.unary_unary_rpc_method_handler(
+                    servicer.DeleteRows,
+                    request_deserializer=table__pb2.DeleteRowsRequest.FromString,
+                    response_serializer=table__pb2.DeleteRowsResponse.SerializeToString,
+            ),
+    }
+    generic_handler = grpc.method_handlers_generic_handler(
+            'blockdb.v1.TableWriteService', rpc_method_handlers)
+    server.add_generic_rpc_handlers((generic_handler,))
+    server.add_registered_method_handlers('blockdb.v1.TableWriteService', rpc_method_handlers)
+
+
+ # This class is part of an EXPERIMENTAL API.
+class TableWriteService(object):
+    """Missing associated documentation comment in .proto file."""
+
+    @staticmethod
+    def UpsertRows(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.TableWriteService/UpsertRows',
+            table__pb2.UpsertRowsRequest.SerializeToString,
+            table__pb2.UpsertRowsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DeleteRows(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.TableWriteService/DeleteRows',
+            table__pb2.DeleteRowsRequest.SerializeToString,
+            table__pb2.DeleteRowsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+
+class TableScanServiceStub(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def __init__(self, channel):
+        """Constructor.
+
+        Args:
+            channel: A grpc.Channel.
+        """
+        self.Scan = channel.unary_stream(
+                '/blockdb.v1.TableScanService/Scan',
+                request_serializer=table__pb2.ScanRequest.SerializeToString,
+                response_deserializer=table__pb2.ScanResponse.FromString,
+                _registered_method=True)
+
+
+class TableScanServiceServicer(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def Scan(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+
+def add_TableScanServiceServicer_to_server(servicer, server):
+    rpc_method_handlers = {
+            'Scan': grpc.unary_stream_rpc_method_handler(
+                    servicer.Scan,
+                    request_deserializer=table__pb2.ScanRequest.FromString,
+                    response_serializer=table__pb2.ScanResponse.SerializeToString,
+            ),
+    }
+    generic_handler = grpc.method_handlers_generic_handler(
+            'blockdb.v1.TableScanService', rpc_method_handlers)
+    server.add_generic_rpc_handlers((generic_handler,))
+    server.add_registered_method_handlers('blockdb.v1.TableScanService', rpc_method_handlers)
+
+
+ # This class is part of an EXPERIMENTAL API.
+class TableScanService(object):
+    """Missing associated documentation comment in .proto file."""
+
+    @staticmethod
+    def Scan(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_stream(
+            request,
+            target,
+            '/blockdb.v1.TableScanService/Scan',
+            table__pb2.ScanRequest.SerializeToString,
+            table__pb2.ScanResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)

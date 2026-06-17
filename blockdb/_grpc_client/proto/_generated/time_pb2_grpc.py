@@ -3,6 +3,7 @@
 import grpc
 import warnings
 
+import time_pb2 as time__pb2
 
 GRPC_GENERATED_VERSION = '1.70.0'
 GRPC_VERSION = grpc.__version__
@@ -22,3 +23,147 @@ if _version_not_supported:
         + f' Please upgrade your grpc module to grpcio>={GRPC_GENERATED_VERSION}'
         + f' or downgrade your generated code using grpcio-tools<={GRPC_VERSION}.'
     )
+
+
+class TimeReadServiceStub(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def __init__(self, channel):
+        """Constructor.
+
+        Args:
+            channel: A grpc.Channel.
+        """
+        self.GetValue = channel.unary_unary(
+                '/blockdb.v1.TimeReadService/GetValue',
+                request_serializer=time__pb2.GetValueRequest.SerializeToString,
+                response_deserializer=time__pb2.GetValueResponse.FromString,
+                _registered_method=True)
+
+
+class TimeReadServiceServicer(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def GetValue(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+
+def add_TimeReadServiceServicer_to_server(servicer, server):
+    rpc_method_handlers = {
+            'GetValue': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetValue,
+                    request_deserializer=time__pb2.GetValueRequest.FromString,
+                    response_serializer=time__pb2.GetValueResponse.SerializeToString,
+            ),
+    }
+    generic_handler = grpc.method_handlers_generic_handler(
+            'blockdb.v1.TimeReadService', rpc_method_handlers)
+    server.add_generic_rpc_handlers((generic_handler,))
+    server.add_registered_method_handlers('blockdb.v1.TimeReadService', rpc_method_handlers)
+
+
+ # This class is part of an EXPERIMENTAL API.
+class TimeReadService(object):
+    """Missing associated documentation comment in .proto file."""
+
+    @staticmethod
+    def GetValue(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.TimeReadService/GetValue',
+            time__pb2.GetValueRequest.SerializeToString,
+            time__pb2.GetValueResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+
+class TimeWriteServiceStub(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def __init__(self, channel):
+        """Constructor.
+
+        Args:
+            channel: A grpc.Channel.
+        """
+        self.UpsertTimeRows = channel.unary_unary(
+                '/blockdb.v1.TimeWriteService/UpsertTimeRows',
+                request_serializer=time__pb2.UpsertTimeRowsRequest.SerializeToString,
+                response_deserializer=time__pb2.UpsertTimeRowsResponse.FromString,
+                _registered_method=True)
+
+
+class TimeWriteServiceServicer(object):
+    """Missing associated documentation comment in .proto file."""
+
+    def UpsertTimeRows(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+
+def add_TimeWriteServiceServicer_to_server(servicer, server):
+    rpc_method_handlers = {
+            'UpsertTimeRows': grpc.unary_unary_rpc_method_handler(
+                    servicer.UpsertTimeRows,
+                    request_deserializer=time__pb2.UpsertTimeRowsRequest.FromString,
+                    response_serializer=time__pb2.UpsertTimeRowsResponse.SerializeToString,
+            ),
+    }
+    generic_handler = grpc.method_handlers_generic_handler(
+            'blockdb.v1.TimeWriteService', rpc_method_handlers)
+    server.add_generic_rpc_handlers((generic_handler,))
+    server.add_registered_method_handlers('blockdb.v1.TimeWriteService', rpc_method_handlers)
+
+
+ # This class is part of an EXPERIMENTAL API.
+class TimeWriteService(object):
+    """Missing associated documentation comment in .proto file."""
+
+    @staticmethod
+    def UpsertTimeRows(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.TimeWriteService/UpsertTimeRows',
+            time__pb2.UpsertTimeRowsRequest.SerializeToString,
+            time__pb2.UpsertTimeRowsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
