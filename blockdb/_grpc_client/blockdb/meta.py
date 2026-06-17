@@ -1,9 +1,9 @@
 """Real 实现：blockDB Meta RPC 封装.
 
-每个 meta service 各自一个 k8s ELB（见 connection.py 的 _K8S_HOSTS）：
+三个 meta service 同部署在 dev 的 meta ELB 上（见 connection.py 的 _ELBS["meta"]）：
   TableMetaService  (meta.v1)
   BlockMetaService  (meta.block.v1)
-  TimeMetaService   (meta.time.v1) —— 与 BlockMetaService 共用 L2 meta 部署
+  TimeMetaService   (meta.time.v1)
 
 返回值统一转 Python dict。属于内部进阶接口（建表 / 改 schema / 列表 / 删表），
 对用户 SDK 不暴露——`Table.meta` / `BlockTable.meta` / `TimeTable.meta` 三个 property

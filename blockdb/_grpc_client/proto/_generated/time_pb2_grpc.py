@@ -26,10 +26,7 @@ if _version_not_supported:
 
 
 class TimeReadServiceStub(object):
-    """==========================================================================
-    Time ReadService
-    ==========================================================================
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def __init__(self, channel):
         """Constructor.
@@ -45,10 +42,7 @@ class TimeReadServiceStub(object):
 
 
 class TimeReadServiceServicer(object):
-    """==========================================================================
-    Time ReadService
-    ==========================================================================
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def GetValue(self, request, context):
         """Missing associated documentation comment in .proto file."""
@@ -73,10 +67,7 @@ def add_TimeReadServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class TimeReadService(object):
-    """==========================================================================
-    Time ReadService
-    ==========================================================================
-    """
+    """Missing associated documentation comment in .proto file."""
 
     @staticmethod
     def GetValue(request,
@@ -107,10 +98,7 @@ class TimeReadService(object):
 
 
 class TimeWriteServiceStub(object):
-    """==========================================================================
-    Time WriteService
-    ==========================================================================
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def __init__(self, channel):
         """Constructor.
@@ -126,10 +114,7 @@ class TimeWriteServiceStub(object):
 
 
 class TimeWriteServiceServicer(object):
-    """==========================================================================
-    Time WriteService
-    ==========================================================================
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def UpsertTimeRows(self, request, context):
         """Missing associated documentation comment in .proto file."""
@@ -154,10 +139,7 @@ def add_TimeWriteServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class TimeWriteService(object):
-    """==========================================================================
-    Time WriteService
-    ==========================================================================
-    """
+    """Missing associated documentation comment in .proto file."""
 
     @staticmethod
     def UpsertTimeRows(request,

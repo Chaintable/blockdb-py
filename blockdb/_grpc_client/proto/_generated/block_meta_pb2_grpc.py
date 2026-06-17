@@ -26,9 +26,7 @@ if _version_not_supported:
 
 
 class BlockMetaServiceStub(object):
-    """---------- BlockMetaService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def __init__(self, channel):
         """Constructor.
@@ -64,9 +62,7 @@ class BlockMetaServiceStub(object):
 
 
 class BlockMetaServiceServicer(object):
-    """---------- BlockMetaService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def GetBlockTable(self, request, context):
         """Missing associated documentation comment in .proto file."""
@@ -135,9 +131,7 @@ def add_BlockMetaServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class BlockMetaService(object):
-    """---------- BlockMetaService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     @staticmethod
     def GetBlockTable(request,

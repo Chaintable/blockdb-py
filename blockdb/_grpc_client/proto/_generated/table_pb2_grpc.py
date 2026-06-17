@@ -3,7 +3,7 @@
 import grpc
 import warnings
 
-import l1_pb2 as l1__pb2
+import table_pb2 as table__pb2
 
 GRPC_GENERATED_VERSION = '1.70.0'
 GRPC_VERSION = grpc.__version__
@@ -18,7 +18,7 @@ except ImportError:
 if _version_not_supported:
     raise RuntimeError(
         f'The grpc package installed is at version {GRPC_VERSION},'
-        + f' but the generated code in l1_pb2_grpc.py depends on'
+        + f' but the generated code in table_pb2_grpc.py depends on'
         + f' grpcio>={GRPC_GENERATED_VERSION}.'
         + f' Please upgrade your grpc module to grpcio>={GRPC_GENERATED_VERSION}'
         + f' or downgrade your generated code using grpcio-tools<={GRPC_VERSION}.'
@@ -26,9 +26,7 @@ if _version_not_supported:
 
 
 class TableReadServiceStub(object):
-    """---------- TableReadService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def __init__(self, channel):
         """Constructor.
@@ -38,25 +36,23 @@ class TableReadServiceStub(object):
         """
         self.GetRow = channel.unary_unary(
                 '/blockdb.v1.TableReadService/GetRow',
-                request_serializer=l1__pb2.GetRowRequest.SerializeToString,
-                response_deserializer=l1__pb2.GetRowResponse.FromString,
+                request_serializer=table__pb2.GetRowRequest.SerializeToString,
+                response_deserializer=table__pb2.GetRowResponse.FromString,
                 _registered_method=True)
         self.BatchGetRows = channel.unary_unary(
                 '/blockdb.v1.TableReadService/BatchGetRows',
-                request_serializer=l1__pb2.BatchGetRowsRequest.SerializeToString,
-                response_deserializer=l1__pb2.BatchGetRowsResponse.FromString,
+                request_serializer=table__pb2.BatchGetRowsRequest.SerializeToString,
+                response_deserializer=table__pb2.BatchGetRowsResponse.FromString,
                 _registered_method=True)
         self.FilterRows = channel.unary_unary(
                 '/blockdb.v1.TableReadService/FilterRows',
-                request_serializer=l1__pb2.FilterRowsRequest.SerializeToString,
-                response_deserializer=l1__pb2.FilterRowsResponse.FromString,
+                request_serializer=table__pb2.FilterRowsRequest.SerializeToString,
+                response_deserializer=table__pb2.FilterRowsResponse.FromString,
                 _registered_method=True)
 
 
 class TableReadServiceServicer(object):
-    """---------- TableReadService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def GetRow(self, request, context):
         """Missing associated documentation comment in .proto file."""
@@ -81,18 +77,18 @@ def add_TableReadServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'GetRow': grpc.unary_unary_rpc_method_handler(
                     servicer.GetRow,
-                    request_deserializer=l1__pb2.GetRowRequest.FromString,
-                    response_serializer=l1__pb2.GetRowResponse.SerializeToString,
+                    request_deserializer=table__pb2.GetRowRequest.FromString,
+                    response_serializer=table__pb2.GetRowResponse.SerializeToString,
             ),
             'BatchGetRows': grpc.unary_unary_rpc_method_handler(
                     servicer.BatchGetRows,
-                    request_deserializer=l1__pb2.BatchGetRowsRequest.FromString,
-                    response_serializer=l1__pb2.BatchGetRowsResponse.SerializeToString,
+                    request_deserializer=table__pb2.BatchGetRowsRequest.FromString,
+                    response_serializer=table__pb2.BatchGetRowsResponse.SerializeToString,
             ),
             'FilterRows': grpc.unary_unary_rpc_method_handler(
                     servicer.FilterRows,
-                    request_deserializer=l1__pb2.FilterRowsRequest.FromString,
-                    response_serializer=l1__pb2.FilterRowsResponse.SerializeToString,
+                    request_deserializer=table__pb2.FilterRowsRequest.FromString,
+                    response_serializer=table__pb2.FilterRowsResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -103,9 +99,7 @@ def add_TableReadServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class TableReadService(object):
-    """---------- TableReadService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     @staticmethod
     def GetRow(request,
@@ -122,8 +116,8 @@ class TableReadService(object):
             request,
             target,
             '/blockdb.v1.TableReadService/GetRow',
-            l1__pb2.GetRowRequest.SerializeToString,
-            l1__pb2.GetRowResponse.FromString,
+            table__pb2.GetRowRequest.SerializeToString,
+            table__pb2.GetRowResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -149,8 +143,8 @@ class TableReadService(object):
             request,
             target,
             '/blockdb.v1.TableReadService/BatchGetRows',
-            l1__pb2.BatchGetRowsRequest.SerializeToString,
-            l1__pb2.BatchGetRowsResponse.FromString,
+            table__pb2.BatchGetRowsRequest.SerializeToString,
+            table__pb2.BatchGetRowsResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -176,8 +170,8 @@ class TableReadService(object):
             request,
             target,
             '/blockdb.v1.TableReadService/FilterRows',
-            l1__pb2.FilterRowsRequest.SerializeToString,
-            l1__pb2.FilterRowsResponse.FromString,
+            table__pb2.FilterRowsRequest.SerializeToString,
+            table__pb2.FilterRowsResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -190,9 +184,7 @@ class TableReadService(object):
 
 
 class TableWriteServiceStub(object):
-    """---------- TableWriteService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def __init__(self, channel):
         """Constructor.
@@ -202,20 +194,18 @@ class TableWriteServiceStub(object):
         """
         self.UpsertRows = channel.unary_unary(
                 '/blockdb.v1.TableWriteService/UpsertRows',
-                request_serializer=l1__pb2.UpsertRowsRequest.SerializeToString,
-                response_deserializer=l1__pb2.UpsertRowsResponse.FromString,
+                request_serializer=table__pb2.UpsertRowsRequest.SerializeToString,
+                response_deserializer=table__pb2.UpsertRowsResponse.FromString,
                 _registered_method=True)
         self.DeleteRows = channel.unary_unary(
                 '/blockdb.v1.TableWriteService/DeleteRows',
-                request_serializer=l1__pb2.DeleteRowsRequest.SerializeToString,
-                response_deserializer=l1__pb2.DeleteRowsResponse.FromString,
+                request_serializer=table__pb2.DeleteRowsRequest.SerializeToString,
+                response_deserializer=table__pb2.DeleteRowsResponse.FromString,
                 _registered_method=True)
 
 
 class TableWriteServiceServicer(object):
-    """---------- TableWriteService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def UpsertRows(self, request, context):
         """Missing associated documentation comment in .proto file."""
@@ -234,13 +224,13 @@ def add_TableWriteServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'UpsertRows': grpc.unary_unary_rpc_method_handler(
                     servicer.UpsertRows,
-                    request_deserializer=l1__pb2.UpsertRowsRequest.FromString,
-                    response_serializer=l1__pb2.UpsertRowsResponse.SerializeToString,
+                    request_deserializer=table__pb2.UpsertRowsRequest.FromString,
+                    response_serializer=table__pb2.UpsertRowsResponse.SerializeToString,
             ),
             'DeleteRows': grpc.unary_unary_rpc_method_handler(
                     servicer.DeleteRows,
-                    request_deserializer=l1__pb2.DeleteRowsRequest.FromString,
-                    response_serializer=l1__pb2.DeleteRowsResponse.SerializeToString,
+                    request_deserializer=table__pb2.DeleteRowsRequest.FromString,
+                    response_serializer=table__pb2.DeleteRowsResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -251,9 +241,7 @@ def add_TableWriteServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class TableWriteService(object):
-    """---------- TableWriteService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     @staticmethod
     def UpsertRows(request,
@@ -270,8 +258,8 @@ class TableWriteService(object):
             request,
             target,
             '/blockdb.v1.TableWriteService/UpsertRows',
-            l1__pb2.UpsertRowsRequest.SerializeToString,
-            l1__pb2.UpsertRowsResponse.FromString,
+            table__pb2.UpsertRowsRequest.SerializeToString,
+            table__pb2.UpsertRowsResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -297,8 +285,8 @@ class TableWriteService(object):
             request,
             target,
             '/blockdb.v1.TableWriteService/DeleteRows',
-            l1__pb2.DeleteRowsRequest.SerializeToString,
-            l1__pb2.DeleteRowsResponse.FromString,
+            table__pb2.DeleteRowsRequest.SerializeToString,
+            table__pb2.DeleteRowsResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -311,9 +299,7 @@ class TableWriteService(object):
 
 
 class TableScanServiceStub(object):
-    """---------- TableScanService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def __init__(self, channel):
         """Constructor.
@@ -323,15 +309,13 @@ class TableScanServiceStub(object):
         """
         self.Scan = channel.unary_stream(
                 '/blockdb.v1.TableScanService/Scan',
-                request_serializer=l1__pb2.ScanRequest.SerializeToString,
-                response_deserializer=l1__pb2.ScanResponse.FromString,
+                request_serializer=table__pb2.ScanRequest.SerializeToString,
+                response_deserializer=table__pb2.ScanResponse.FromString,
                 _registered_method=True)
 
 
 class TableScanServiceServicer(object):
-    """---------- TableScanService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def Scan(self, request, context):
         """Missing associated documentation comment in .proto file."""
@@ -344,8 +328,8 @@ def add_TableScanServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'Scan': grpc.unary_stream_rpc_method_handler(
                     servicer.Scan,
-                    request_deserializer=l1__pb2.ScanRequest.FromString,
-                    response_serializer=l1__pb2.ScanResponse.SerializeToString,
+                    request_deserializer=table__pb2.ScanRequest.FromString,
+                    response_serializer=table__pb2.ScanResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -356,9 +340,7 @@ def add_TableScanServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class TableScanService(object):
-    """---------- TableScanService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     @staticmethod
     def Scan(request,
@@ -375,86 +357,8 @@ class TableScanService(object):
             request,
             target,
             '/blockdb.v1.TableScanService/Scan',
-            l1__pb2.ScanRequest.SerializeToString,
-            l1__pb2.ScanResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-
-class TableSubscribeServiceStub(object):
-    """---------- TableSubscribeService ----------
-
-    """
-
-    def __init__(self, channel):
-        """Constructor.
-
-        Args:
-            channel: A grpc.Channel.
-        """
-        self.Subscribe = channel.unary_stream(
-                '/blockdb.v1.TableSubscribeService/Subscribe',
-                request_serializer=l1__pb2.TableSubscribeRequest.SerializeToString,
-                response_deserializer=l1__pb2.TableSubscribeEvent.FromString,
-                _registered_method=True)
-
-
-class TableSubscribeServiceServicer(object):
-    """---------- TableSubscribeService ----------
-
-    """
-
-    def Subscribe(self, request, context):
-        """Missing associated documentation comment in .proto file."""
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-
-def add_TableSubscribeServiceServicer_to_server(servicer, server):
-    rpc_method_handlers = {
-            'Subscribe': grpc.unary_stream_rpc_method_handler(
-                    servicer.Subscribe,
-                    request_deserializer=l1__pb2.TableSubscribeRequest.FromString,
-                    response_serializer=l1__pb2.TableSubscribeEvent.SerializeToString,
-            ),
-    }
-    generic_handler = grpc.method_handlers_generic_handler(
-            'blockdb.v1.TableSubscribeService', rpc_method_handlers)
-    server.add_generic_rpc_handlers((generic_handler,))
-    server.add_registered_method_handlers('blockdb.v1.TableSubscribeService', rpc_method_handlers)
-
-
- # This class is part of an EXPERIMENTAL API.
-class TableSubscribeService(object):
-    """---------- TableSubscribeService ----------
-
-    """
-
-    @staticmethod
-    def Subscribe(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_stream(
-            request,
-            target,
-            '/blockdb.v1.TableSubscribeService/Subscribe',
-            l1__pb2.TableSubscribeRequest.SerializeToString,
-            l1__pb2.TableSubscribeEvent.FromString,
+            table__pb2.ScanRequest.SerializeToString,
+            table__pb2.ScanResponse.FromString,
             options,
             channel_credentials,
             insecure,

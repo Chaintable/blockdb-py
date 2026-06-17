@@ -75,7 +75,8 @@ def scan(sql: str) -> list:
 
 # ---------- L1 write ----------
 
-def upsert_rows(table_id: str, rows: list, sync: bool = False) -> str:
+def upsert_rows(table_id: str, rows: list, sync: bool = False, condition=None) -> str:
+    # mock 不实现条件 upsert 语义，condition 仅为与真实实现保持签名一致而接收。
     bucket = _bucket(table_id)
     for row in rows:
         key = None

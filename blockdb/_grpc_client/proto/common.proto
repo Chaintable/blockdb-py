@@ -4,16 +4,19 @@ package blockdb.v1;
 
 option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
 
-// Value 表示一个动态类型的列值。NULL = oneof 未设置。
+// Value 表示一个动态类型的列值。
+// NULL 通过 kind 不设置（oneof 零值）表示。
 message Value {
   oneof kind {
-    string string_value = 1;   // STRING / HASH / ADDRESS / TEXT / UINT256 / DECIMAL / TIMESTAMP / DATE / TOKENID / TXID / BLOCKID / CHAINID / LOGO / DATASET / LIST / DICT / JSON
-    int64  int_value    = 2;   // BIGINT / BLOCKHEIGHT
+    string string_value = 1;   // STRING, HASH, ADDRESS, TEXT, UINT256, DECIMAL, TIMESTAMP, DATE, TOKENID, TXID, BLOCKID, CHAINID, LOGO, DATASET, LIST, DICT, JSON
+    int64  int_value    = 2;   // BIGINT, BLOCKHEIGHT
     double double_value = 3;   // DOUBLE
     bool   bool_value   = 4;   // BOOLEAN
-    bytes  bytes_value  = 5;   // 预留
+    bytes  bytes_value  = 5;   // 预留扩展
   }
 }
+
+// ========== 读响应用：Schema + 位置数组 ==========
 
 message ColumnMeta {
   string name = 1;
@@ -29,9 +32,25 @@ message ResultSet {
   repeated Row rows = 2;
 }
 
+// ========== 写请求用：自描述 map ==========
+
 message WriteRow {
   map<string, Value> fields = 1;
+  optional UpsertCondition condition = 2;
 }
+
+message UpsertCondition {
+  string column = 1;
+  ConditionalUpdateMode mode = 2;
+}
+
+enum ConditionalUpdateMode {
+  CONDITIONAL_UPDATE_MODE_UNSPECIFIED = 0;
+  UPDATE_IF_SMALLER = 1;
+  UPDATE_IF_LARGER = 2;
+}
+
+// ========== 区块 ==========
 
 message Block {
   string block_id = 1;
@@ -39,10 +58,14 @@ message Block {
   int64 timestamp = 3;
 }
 
+// ========== 写结果 ==========
+
 message WriteResult {
   int64 affected_rows = 1;
   string job_id = 2;
 }
+
+// ========== 错误码 ==========
 
 message BizError {
   string code = 1;

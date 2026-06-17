@@ -69,10 +69,10 @@ def scan_iter(sql):
 
 # ---------- L1 write ----------
 
-def upsert_rows(table_id, rows, sync=False):
+def upsert_rows(table_id, rows, sync=False, condition=None):
     if _debug.is_debug():
         return _debug_log.log_upsert_rows(table_id, rows)
-    return _table().upsert_rows(table_id, rows, sync)
+    return _table().upsert_rows(table_id, rows, sync, condition)
 
 
 def delete_rows(table_id, row_ids, sync=False):

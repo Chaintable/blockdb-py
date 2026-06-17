@@ -3,7 +3,7 @@
 import grpc
 import warnings
 
-import l2_pb2 as l2__pb2
+import block_pb2 as block__pb2
 
 GRPC_GENERATED_VERSION = '1.70.0'
 GRPC_VERSION = grpc.__version__
@@ -18,7 +18,7 @@ except ImportError:
 if _version_not_supported:
     raise RuntimeError(
         f'The grpc package installed is at version {GRPC_VERSION},'
-        + f' but the generated code in l2_pb2_grpc.py depends on'
+        + f' but the generated code in block_pb2_grpc.py depends on'
         + f' grpcio>={GRPC_GENERATED_VERSION}.'
         + f' Please upgrade your grpc module to grpcio>={GRPC_GENERATED_VERSION}'
         + f' or downgrade your generated code using grpcio-tools<={GRPC_VERSION}.'
@@ -26,9 +26,7 @@ if _version_not_supported:
 
 
 class BlockReadServiceStub(object):
-    """---------- BlockReadService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def __init__(self, channel):
         """Constructor.
@@ -38,20 +36,18 @@ class BlockReadServiceStub(object):
         """
         self.GetEvent = channel.unary_unary(
                 '/blockdb.v1.BlockReadService/GetEvent',
-                request_serializer=l2__pb2.GetEventRequest.SerializeToString,
-                response_deserializer=l2__pb2.GetEventResponse.FromString,
+                request_serializer=block__pb2.GetEventRequest.SerializeToString,
+                response_deserializer=block__pb2.GetEventResponse.FromString,
                 _registered_method=True)
         self.GetState = channel.unary_unary(
                 '/blockdb.v1.BlockReadService/GetState',
-                request_serializer=l2__pb2.GetStateRequest.SerializeToString,
-                response_deserializer=l2__pb2.GetStateResponse.FromString,
+                request_serializer=block__pb2.GetStateRequest.SerializeToString,
+                response_deserializer=block__pb2.GetStateResponse.FromString,
                 _registered_method=True)
 
 
 class BlockReadServiceServicer(object):
-    """---------- BlockReadService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def GetEvent(self, request, context):
         """Missing associated documentation comment in .proto file."""
@@ -70,13 +66,13 @@ def add_BlockReadServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'GetEvent': grpc.unary_unary_rpc_method_handler(
                     servicer.GetEvent,
-                    request_deserializer=l2__pb2.GetEventRequest.FromString,
-                    response_serializer=l2__pb2.GetEventResponse.SerializeToString,
+                    request_deserializer=block__pb2.GetEventRequest.FromString,
+                    response_serializer=block__pb2.GetEventResponse.SerializeToString,
             ),
             'GetState': grpc.unary_unary_rpc_method_handler(
                     servicer.GetState,
-                    request_deserializer=l2__pb2.GetStateRequest.FromString,
-                    response_serializer=l2__pb2.GetStateResponse.SerializeToString,
+                    request_deserializer=block__pb2.GetStateRequest.FromString,
+                    response_serializer=block__pb2.GetStateResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -87,9 +83,7 @@ def add_BlockReadServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class BlockReadService(object):
-    """---------- BlockReadService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     @staticmethod
     def GetEvent(request,
@@ -106,8 +100,8 @@ class BlockReadService(object):
             request,
             target,
             '/blockdb.v1.BlockReadService/GetEvent',
-            l2__pb2.GetEventRequest.SerializeToString,
-            l2__pb2.GetEventResponse.FromString,
+            block__pb2.GetEventRequest.SerializeToString,
+            block__pb2.GetEventResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -133,8 +127,8 @@ class BlockReadService(object):
             request,
             target,
             '/blockdb.v1.BlockReadService/GetState',
-            l2__pb2.GetStateRequest.SerializeToString,
-            l2__pb2.GetStateResponse.FromString,
+            block__pb2.GetStateRequest.SerializeToString,
+            block__pb2.GetStateResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -147,9 +141,7 @@ class BlockReadService(object):
 
 
 class BlockWriteServiceStub(object):
-    """---------- BlockWriteService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def __init__(self, channel):
         """Constructor.
@@ -159,20 +151,18 @@ class BlockWriteServiceStub(object):
         """
         self.UpsertBlock = channel.unary_unary(
                 '/blockdb.v1.BlockWriteService/UpsertBlock',
-                request_serializer=l2__pb2.UpsertBlockRequest.SerializeToString,
-                response_deserializer=l2__pb2.UpsertBlockResponse.FromString,
+                request_serializer=block__pb2.UpsertBlockRequest.SerializeToString,
+                response_deserializer=block__pb2.UpsertBlockResponse.FromString,
                 _registered_method=True)
         self.UpsertBlockBundle = channel.unary_unary(
                 '/blockdb.v1.BlockWriteService/UpsertBlockBundle',
-                request_serializer=l2__pb2.UpsertBlockBundleRequest.SerializeToString,
-                response_deserializer=l2__pb2.UpsertBlockBundleResponse.FromString,
+                request_serializer=block__pb2.UpsertBlockBundleRequest.SerializeToString,
+                response_deserializer=block__pb2.UpsertBlockBundleResponse.FromString,
                 _registered_method=True)
 
 
 class BlockWriteServiceServicer(object):
-    """---------- BlockWriteService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def UpsertBlock(self, request, context):
         """Missing associated documentation comment in .proto file."""
@@ -191,13 +181,13 @@ def add_BlockWriteServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'UpsertBlock': grpc.unary_unary_rpc_method_handler(
                     servicer.UpsertBlock,
-                    request_deserializer=l2__pb2.UpsertBlockRequest.FromString,
-                    response_serializer=l2__pb2.UpsertBlockResponse.SerializeToString,
+                    request_deserializer=block__pb2.UpsertBlockRequest.FromString,
+                    response_serializer=block__pb2.UpsertBlockResponse.SerializeToString,
             ),
             'UpsertBlockBundle': grpc.unary_unary_rpc_method_handler(
                     servicer.UpsertBlockBundle,
-                    request_deserializer=l2__pb2.UpsertBlockBundleRequest.FromString,
-                    response_serializer=l2__pb2.UpsertBlockBundleResponse.SerializeToString,
+                    request_deserializer=block__pb2.UpsertBlockBundleRequest.FromString,
+                    response_serializer=block__pb2.UpsertBlockBundleResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -208,9 +198,7 @@ def add_BlockWriteServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class BlockWriteService(object):
-    """---------- BlockWriteService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     @staticmethod
     def UpsertBlock(request,
@@ -227,8 +215,8 @@ class BlockWriteService(object):
             request,
             target,
             '/blockdb.v1.BlockWriteService/UpsertBlock',
-            l2__pb2.UpsertBlockRequest.SerializeToString,
-            l2__pb2.UpsertBlockResponse.FromString,
+            block__pb2.UpsertBlockRequest.SerializeToString,
+            block__pb2.UpsertBlockResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -254,8 +242,8 @@ class BlockWriteService(object):
             request,
             target,
             '/blockdb.v1.BlockWriteService/UpsertBlockBundle',
-            l2__pb2.UpsertBlockBundleRequest.SerializeToString,
-            l2__pb2.UpsertBlockBundleResponse.FromString,
+            block__pb2.UpsertBlockBundleRequest.SerializeToString,
+            block__pb2.UpsertBlockBundleResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -268,9 +256,7 @@ class BlockWriteService(object):
 
 
 class L2BlockReadServiceStub(object):
-    """---------- L2BlockReadService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def __init__(self, channel):
         """Constructor.
@@ -280,15 +266,13 @@ class L2BlockReadServiceStub(object):
         """
         self.GetBlockRows = channel.unary_unary(
                 '/blockdb.v1.L2BlockReadService/GetBlockRows',
-                request_serializer=l2__pb2.GetBlockRowsRequest.SerializeToString,
-                response_deserializer=l2__pb2.GetBlockRowsResponse.FromString,
+                request_serializer=block__pb2.GetBlockRowsRequest.SerializeToString,
+                response_deserializer=block__pb2.GetBlockRowsResponse.FromString,
                 _registered_method=True)
 
 
 class L2BlockReadServiceServicer(object):
-    """---------- L2BlockReadService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def GetBlockRows(self, request, context):
         """Missing associated documentation comment in .proto file."""
@@ -301,8 +285,8 @@ def add_L2BlockReadServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'GetBlockRows': grpc.unary_unary_rpc_method_handler(
                     servicer.GetBlockRows,
-                    request_deserializer=l2__pb2.GetBlockRowsRequest.FromString,
-                    response_serializer=l2__pb2.GetBlockRowsResponse.SerializeToString,
+                    request_deserializer=block__pb2.GetBlockRowsRequest.FromString,
+                    response_serializer=block__pb2.GetBlockRowsResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -313,9 +297,7 @@ def add_L2BlockReadServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class L2BlockReadService(object):
-    """---------- L2BlockReadService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     @staticmethod
     def GetBlockRows(request,
@@ -332,8 +314,8 @@ class L2BlockReadService(object):
             request,
             target,
             '/blockdb.v1.L2BlockReadService/GetBlockRows',
-            l2__pb2.GetBlockRowsRequest.SerializeToString,
-            l2__pb2.GetBlockRowsResponse.FromString,
+            block__pb2.GetBlockRowsRequest.SerializeToString,
+            block__pb2.GetBlockRowsResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -346,9 +328,7 @@ class L2BlockReadService(object):
 
 
 class BlockSubscribeServiceStub(object):
-    """---------- BlockSubscribeService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def __init__(self, channel):
         """Constructor.
@@ -358,15 +338,13 @@ class BlockSubscribeServiceStub(object):
         """
         self.Subscribe = channel.unary_stream(
                 '/blockdb.v1.BlockSubscribeService/Subscribe',
-                request_serializer=l2__pb2.BlockSubscribeRequest.SerializeToString,
-                response_deserializer=l2__pb2.BlockSubscribeEvent.FromString,
+                request_serializer=block__pb2.BlockSubscribeRequest.SerializeToString,
+                response_deserializer=block__pb2.BlockSubscribeEvent.FromString,
                 _registered_method=True)
 
 
 class BlockSubscribeServiceServicer(object):
-    """---------- BlockSubscribeService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     def Subscribe(self, request, context):
         """Missing associated documentation comment in .proto file."""
@@ -379,8 +357,8 @@ def add_BlockSubscribeServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'Subscribe': grpc.unary_stream_rpc_method_handler(
                     servicer.Subscribe,
-                    request_deserializer=l2__pb2.BlockSubscribeRequest.FromString,
-                    response_serializer=l2__pb2.BlockSubscribeEvent.SerializeToString,
+                    request_deserializer=block__pb2.BlockSubscribeRequest.FromString,
+                    response_serializer=block__pb2.BlockSubscribeEvent.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -391,9 +369,7 @@ def add_BlockSubscribeServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class BlockSubscribeService(object):
-    """---------- BlockSubscribeService ----------
-
-    """
+    """Missing associated documentation comment in .proto file."""
 
     @staticmethod
     def Subscribe(request,
@@ -410,8 +386,8 @@ class BlockSubscribeService(object):
             request,
             target,
             '/blockdb.v1.BlockSubscribeService/Subscribe',
-            l2__pb2.BlockSubscribeRequest.SerializeToString,
-            l2__pb2.BlockSubscribeEvent.FromString,
+            block__pb2.BlockSubscribeRequest.SerializeToString,
+            block__pb2.BlockSubscribeEvent.FromString,
             options,
             channel_credentials,
             insecure,

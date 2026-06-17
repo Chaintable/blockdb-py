@@ -4,14 +4,23 @@ package blockdb.v1;
 
 option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
 
+// dev 环境为「合并前」按 service 拆分部署（见 docs/修改endpoint/blockdb dev环境部署.md），
+// 故 service 名沿用 TableReadService/TableWriteService/TableScanService；消息体同源服务端。
 import "common.proto";
-
-// ---------- TableReadService ----------
 
 service TableReadService {
   rpc GetRow(GetRowRequest) returns (GetRowResponse);
   rpc BatchGetRows(BatchGetRowsRequest) returns (BatchGetRowsResponse);
   rpc FilterRows(FilterRowsRequest) returns (FilterRowsResponse);
+}
+
+service TableWriteService {
+  rpc UpsertRows(UpsertRowsRequest) returns (UpsertRowsResponse);
+  rpc DeleteRows(DeleteRowsRequest) returns (DeleteRowsResponse);
+}
+
+service TableScanService {
+  rpc Scan(ScanRequest) returns (stream ScanResponse);
 }
 
 message GetRowRequest {
@@ -44,13 +53,6 @@ message FilterRowsResponse {
   ResultSet result = 1;
 }
 
-// ---------- TableWriteService ----------
-
-service TableWriteService {
-  rpc UpsertRows(UpsertRowsRequest) returns (UpsertRowsResponse);
-  rpc DeleteRows(DeleteRowsRequest) returns (DeleteRowsResponse);
-}
-
 message UpsertRowsRequest {
   string table_id = 1;
   repeated WriteRow rows = 2;
@@ -71,12 +73,6 @@ message DeleteRowsResponse {
   WriteResult result = 1;
 }
 
-// ---------- TableScanService ----------
-
-service TableScanService {
-  rpc Scan(ScanRequest) returns (stream ScanResponse);
-}
-
 message ScanRequest {
   string sql = 1;
 }
@@ -85,19 +81,9 @@ message ScanResponse {
   ResultSet result = 1;
 }
 
-// ---------- TableSubscribeService ----------
-
-service TableSubscribeService {
-  rpc Subscribe(TableSubscribeRequest) returns (stream TableSubscribeEvent);
-}
-
-message TableSubscribeRequest {
-  repeated string table_ids = 1;
-  int64 start_timestamp = 2;
-}
-
 message TableSubscribeEvent {
-  string table_id = 1;
-  ResultSet rows = 2;
-  int64 created_at = 3;
+  string type = 1;
+  string table_id = 2;
+  repeated Value row_ids = 3;
+  int64 created_at = 4;
 }

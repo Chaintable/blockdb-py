@@ -2,15 +2,28 @@ syntax = "proto3";
 
 package blockdb.v1;
 
-option go_package = "github.com/pingcap/tiproxy/proto/blockdb/v1;blockdbv1";
+option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
 
+// dev 环境为「合并前」按 service 拆分部署（见 docs/修改endpoint/blockdb dev环境部署.md），
+// 故 service 名沿用 BlockReadService/BlockWriteService/L2BlockReadService/BlockSubscribeService。
 import "common.proto";
-
-// ---------- BlockReadService ----------
 
 service BlockReadService {
   rpc GetEvent(GetEventRequest) returns (GetEventResponse);
   rpc GetState(GetStateRequest) returns (GetStateResponse);
+}
+
+service BlockWriteService {
+  rpc UpsertBlock(UpsertBlockRequest) returns (UpsertBlockResponse);
+  rpc UpsertBlockBundle(UpsertBlockBundleRequest) returns (UpsertBlockBundleResponse);
+}
+
+service L2BlockReadService {
+  rpc GetBlockRows(GetBlockRowsRequest) returns (GetBlockRowsResponse);
+}
+
+service BlockSubscribeService {
+  rpc Subscribe(BlockSubscribeRequest) returns (stream BlockSubscribeEvent);
 }
 
 message GetEventRequest {
@@ -31,13 +44,6 @@ message GetStateRequest {
 
 message GetStateResponse {
   ResultSet result = 1;
-}
-
-// ---------- BlockWriteService ----------
-
-service BlockWriteService {
-  rpc UpsertBlock(UpsertBlockRequest) returns (UpsertBlockResponse);
-  rpc UpsertBlockBundle(UpsertBlockBundleRequest) returns (UpsertBlockBundleResponse);
 }
 
 message UpsertBlockRequest {
@@ -62,12 +68,6 @@ message UpsertBlockBundleResponse {
   WriteResult result = 1;
 }
 
-// ---------- L2BlockReadService ----------
-
-service L2BlockReadService {
-  rpc GetBlockRows(GetBlockRowsRequest) returns (GetBlockRowsResponse);
-}
-
 message GetBlockRowsRequest {
   string table_id = 1;
   Block block = 2;
@@ -75,12 +75,6 @@ message GetBlockRowsRequest {
 
 message GetBlockRowsResponse {
   ResultSet result = 1;
-}
-
-// ---------- BlockSubscribeService ----------
-
-service BlockSubscribeService {
-  rpc Subscribe(BlockSubscribeRequest) returns (stream BlockSubscribeEvent);
 }
 
 message BlockSubscribeRequest {

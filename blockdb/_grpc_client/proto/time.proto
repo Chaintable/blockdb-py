@@ -4,13 +4,16 @@ package blockdb.v1;
 
 option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
 
+// dev 环境为「合并前」按 service 拆分部署（见 docs/修改endpoint/blockdb dev环境部署.md），
+// 故 service 名沿用 TimeReadService/TimeWriteService。
 import "common.proto";
 
-// ==========================================================================
-// Time ReadService
-// ==========================================================================
 service TimeReadService {
   rpc GetValue(GetValueRequest) returns (GetValueResponse);
+}
+
+service TimeWriteService {
+  rpc UpsertTimeRows(UpsertTimeRowsRequest) returns (UpsertTimeRowsResponse);
 }
 
 message GetValueRequest {
@@ -21,13 +24,6 @@ message GetValueRequest {
 
 message GetValueResponse {
   ResultSet result = 1;
-}
-
-// ==========================================================================
-// Time WriteService
-// ==========================================================================
-service TimeWriteService {
-  rpc UpsertTimeRows(UpsertTimeRowsRequest) returns (UpsertTimeRowsResponse);
 }
 
 message UpsertTimeRowsRequest {
