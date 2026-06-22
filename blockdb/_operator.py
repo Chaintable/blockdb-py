@@ -162,7 +162,11 @@ def _col_name(c) -> str:
 
 
 class Operator:
-    """链式 operator pipeline。建议通过模块级 `filter(...)` / `deduplicate(...)` 入口构造。"""
+    """链式 operator pipeline。用 `Operator().filter(...).deduplicate(...)` 链式构造。
+
+    注意：不支持级联 filter——连写 `.filter(A).filter(B)` 会拆成多个 filter 算子、
+    可能阻断谓词下推，直接报错。请合并成一个：`.filter(A & B)`。
+    """
 
     def __init__(self, source: str = _SOURCE_PLACEHOLDER):
         self._steps = []  # [("filter", expr_node) | ("deduplicate", [col_name, ...])]
@@ -172,6 +176,13 @@ class Operator:
         if not isinstance(expr, _Expr):
             raise TypeError(
                 f"filter() expects a Column expression, got {type(expr).__name__}"
+            )
+        if self._steps and self._steps[-1][0] == "filter":
+            raise ValueError(
+                "cascaded .filter() is not allowed: chaining "
+                ".filter(A).filter(B) creates multiple filter operators and can "
+                "block predicate pushdown. Combine the conditions into a single "
+                "filter with `&`, e.g. .filter(A & B)."
             )
         self._steps.append(("filter", _expr_to_substrait(expr)))
         return self
