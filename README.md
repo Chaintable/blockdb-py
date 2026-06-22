@@ -116,8 +116,7 @@ if batch:
 **示例代码**
 
 ```python
-from blockdb import BlockTable, Aligned
-from blockdb.block_table import Subscribe   # L2 Subscribe 走子包 import
+from blockdb import BlockTable, Aligned, Subscribe   # Subscribe = L2 区块订阅
 
 # 1) 准备三张表：一张作为 trigger，两张作为 depends
 trace = BlockTable("chaintable.trace.eth")            # 我要消费的源
@@ -164,8 +163,7 @@ for block in aligned.listen():
 **示例代码**
 
 ```python
-from blockdb import TimeTable
-from blockdb.time_table import align_time_at   # 时间桶对齐工具，方便预览
+from blockdb import TimeTable, align_time_at   # align_time_at = 时间桶对齐工具，方便预览
 
 t = TimeTable("time_table_demo")
 
