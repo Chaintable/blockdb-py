@@ -5,7 +5,7 @@
 """
 
 from blockdb._grpc_client import blockdb as _client
-from blockdb.time_table.time_bucket import align_time_at
+from blockdb._time_table.time_bucket import align_time_at
 
 
 class TimeTable:

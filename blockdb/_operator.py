@@ -3,7 +3,7 @@
 用法（只构造 AST，blockx 那边还没接，暂不联调）：
 
     from blockdb import Column
-    from blockdb.operator import filter
+    from blockdb._operator import filter
 
     op = (
         filter(
@@ -42,7 +42,7 @@
 - 字面量用 i64 / fp64 / string / boolean / binary（hex）；python int 一律 i64。
 
 实现要点：
-- 复用 `blockdb.column` 里的 `_Expr / _Cmp / _BinLogical / _Not / _In` 不再
+- 复用 `blockdb._column` 里的 `_Expr / _Cmp / _BinLogical / _Not / _In` 不再
   搞一套表达式类（Column 重载已经能拿到完整 AST）。
 - selection 在构造期先用 `{"_col_name": name}` 占位，`to_dict()` 时一次性扫描收集
   列名 → 重写成 `{"field": idx}`，避免用户一边构造一边声明 schema。
@@ -50,7 +50,7 @@
 
 import json
 
-from blockdb.column import Column, _BinLogical, _Cmp, _Expr, _In, _Not
+from blockdb._column import Column, _BinLogical, _Cmp, _Expr, _In, _Not
 
 
 _CMP_FN_REF = {

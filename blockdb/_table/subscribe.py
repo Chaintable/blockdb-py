@@ -7,7 +7,7 @@
   + 简单重连（stream 异常→用最新 `created_at` 作为新 start_at 重建）。
   stream 正常结束（例如 mock close）则退出 listen。
 
-和 `blockdb.block_table.Subscribe` 同名，但语义不同：
+和 `blockdb._block_table.Subscribe` 同名，但语义不同：
 - L1 Subscribe：yield `RowEvent`（行变更）
 - L2 Subscribe：yield `Block`（块生成）
 """

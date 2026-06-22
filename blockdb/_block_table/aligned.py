@@ -48,7 +48,7 @@ task 推进 watermark），coverage 才连续、共识高度才会持续上涨�
 - 乱序事件 / 跳块 / 回滚后已 yield 的 H 不做补偿。
 """
 
-from blockdb.table.table import Table
+from blockdb._table.table import Table
 
 
 class Aligned:
