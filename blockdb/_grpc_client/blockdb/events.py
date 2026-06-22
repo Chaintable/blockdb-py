@@ -4,8 +4,7 @@
 不依赖 blockdb 包（grpc_client 是下层，不应向上引用）。
 """
 
-from dataclasses import dataclass, field
-from typing import List
+from dataclasses import dataclass
 
 
 @dataclass
@@ -13,13 +12,6 @@ class BlockData:
     id: str
     height: int
     timestamp: int
-
-
-@dataclass
-class L1Event:
-    table_id: str
-    rows: List[dict] = field(default_factory=list)
-    created_at: int = 0
 
 
 @dataclass

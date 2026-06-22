@@ -1,7 +1,6 @@
 """Real 实现：BlockSubscribeService 的 server-streaming 封装.
 
 - subscribe_l2 → BlockSubscribeService.Subscribe，yield BlockData 事件
-- subscribe_l1 → server 当前未提供 L1 行级订阅，调用即抛 NotImplementedError
 
 消息体用 block_pb2.BlockSubscribeRequest / BlockSubscribeEvent。
 
@@ -16,10 +15,6 @@ import block_pb2_grpc  # noqa: E402
 
 from blockdb._grpc_client import connection  # noqa: E402
 from blockdb._grpc_client.blockdb.events import L2Event, BlockData  # noqa: E402
-
-
-def subscribe_l1(tables, start_at=None):
-    raise NotImplementedError("L1 row-level Subscribe not available on current blockDB server")
 
 
 def subscribe_l2(tables, start_at=None):
