@@ -41,6 +41,28 @@ df = pd.DataFrame(rows)
 
 ---
 
+## 🌐 环境与 Endpoint 配置
+
+SDK **默认连生产环境**，零配置即可用。需要连 dev/test 时，设一个环境变量即可：
+
+```bash
+export BLOCKDB_ENV=dev        # 只切 blockdb-py
+# 或
+export CHAINTABLE_ENV=dev     # 共享变量：blockx-py / blockdb-py 一起切（本包专属 BLOCKDB_ENV 优先）
+```
+
+- 取值不分大小写：`prod` / `production` → 生产（默认）；`dev` / `test` / `testing` / `staging` → dev/test。
+- 不设置即生产；给到无法识别的值会直接报错，不会静默连错环境。
+- 生产各服务 endpoint 已内置为默认值，无需手动配置。
+
+endpoint 解析优先级（高 → 低）：
+
+1. 显式参数 `endpoint`
+2. 单服务覆盖 `BLOCKDB_<KIND>_ENDPOINT`（如 `BLOCKDB_TABLE_READ_ENDPOINT`，临时调试用）
+3. `BLOCKDB_ENV` / `CHAINTABLE_ENV` 选定环境的默认 ELB
+
+---
+
 ## 💡 核心数据业务场景 Cookbook
 
 ### 场景 2.1 — 大表流式条件过滤（SQL `WHERE` 替代方案）
