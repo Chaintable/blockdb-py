@@ -1,22 +1,57 @@
 """gRPC channel 工厂.
 
-blockDB dev 环境按「合并前」的 service 分组部署到 6 个 ELB，统一 :8080
-（SRE 规范），各 service 名沿用 TableReadService 等（见
-docs/修改endpoint/blockdb dev环境部署.md）。auth / TLS 留到 Phase 8 (Q6)。
+blockDB 按 service 分组部署到 6 个 ELB，统一 :8080（SRE 规范），各 service 名沿用
+TableReadService 等。默认连生产环境；设 BLOCKDB_ENV=dev（或共享 CHAINTABLE_ENV=dev）
+切回 dev/test 环境。生产 endpoint 见 docs/生产环境/chaintable引擎侧生产环境配置.md，
+dev 见 docs/修改endpoint/blockdb dev环境部署.md。auth / TLS 留到 Phase 8 (Q6)。
 
 endpoint 解析顺序：
   显式参数 endpoint
-  > 环境变量 BLOCKDB_<KIND>_ENDPOINT（单 service 覆盖，用于 staging / 临时调试）
-  > 默认 dev ELB host:8080
+  > 环境变量 BLOCKDB_<KIND>_ENDPOINT（单 service 覆盖，用于临时调试）
+  > BLOCKDB_ENV / CHAINTABLE_ENV 选定环境的默认 ELB host:8080（默认 prod）
 """
 
 import os
 import grpc
 
-# dev 环境：6 个 ELB（按 service 分组），统一 :8080。切换环境时改这里即可。
-# 对照 docs/修改endpoint/blockdb dev环境部署.md。
 _PORT = 8080
-_ELBS = {
+
+# ─── 环境选择 ────────────────────────────────────────────────────────────────
+# 默认连生产环境（_PROD_ELBS）。要切回 dev/test，设环境变量：
+#   BLOCKDB_ENV=dev     —— 仅本包切 dev
+#   CHAINTABLE_ENV=dev  —— 共享变量，blockx-py / blockdb-py 一起切（本包专属变量优先）
+# 取值不分大小写：prod/production → 生产；dev/test/testing/staging → dev/test。
+_ENV_VAR = "BLOCKDB_ENV"
+_SHARED_ENV_VAR = "CHAINTABLE_ENV"
+_PROD_TOKENS = frozenset({"prod", "production"})
+_DEV_TOKENS = frozenset({"dev", "test", "testing", "staging"})
+
+
+def _env() -> str:
+    """返回 'prod' 或 'dev'（默认 prod）。每次解析现读，便于进程内临时切换 / 测试。"""
+    raw = (os.environ.get(_ENV_VAR) or os.environ.get(_SHARED_ENV_VAR) or "prod").strip().lower()
+    if raw in _PROD_TOKENS:
+        return "prod"
+    if raw in _DEV_TOKENS:
+        return "dev"
+    raise ValueError(
+        f"未知 {_ENV_VAR}/{_SHARED_ENV_VAR} 取值 {raw!r}；"
+        f"prod 用 {sorted(_PROD_TOKENS)}，dev/test 用 {sorted(_DEV_TOKENS)}"
+    )
+
+
+# 生产环境（默认）：6 个 ELB（按 service 分组），统一 :8080。
+# 见 docs/生产环境/chaintable引擎侧生产环境配置.md。
+_PROD_ELBS = {
+    "meta":       "blockdb-meta-627ca6a3ad9713e0.elb.ap-northeast-1.amazonaws.com",
+    "read":       "blockdb-read-4a1a0be2b32c32af.elb.ap-northeast-1.amazonaws.com",
+    "block_read": "blockdb-block-read-99c2b9d94650e250.elb.ap-northeast-1.amazonaws.com",
+    "scan":       "blockdb-scan-3034a260ff6376c4.elb.ap-northeast-1.amazonaws.com",
+    "write":      "blockdb-write-cd8648183da98da5.elb.ap-northeast-1.amazonaws.com",
+    "subscribe":  "blockdb-subscribe-ae469325e531df28.elb.ap-northeast-1.amazonaws.com",
+}
+# dev/test 环境：设 BLOCKDB_ENV=dev 启用。对照 docs/修改endpoint/blockdb dev环境部署.md。
+_DEV_ELBS = {
     "meta":       "blockdb-meta-dev-7f762321d6b82592.elb.ap-northeast-1.amazonaws.com",
     "read":       "blockdb-read-dev-e9ef76884dc9a81c.elb.ap-northeast-1.amazonaws.com",
     "block_read": "blockdb-block-read-dev-290e9edf7193f178.elb.ap-northeast-1.amazonaws.com",
@@ -24,6 +59,7 @@ _ELBS = {
     "write":      "blockdb-write-dev-defe4e302b87252a.elb.ap-northeast-1.amazonaws.com",
     "subscribe":  "blockdb-subscribe-dev-ed06cf02d6c313e0.elb.ap-northeast-1.amazonaws.com",
 }
+_ELBS_BY_ENV = {"prod": _PROD_ELBS, "dev": _DEV_ELBS}
 # kind → 所属 ELB 分组。一个 ELB 上同时跑该组的多个 gRPC service（按方法路径区分）。
 _KIND_ELB = {
     "table_meta": "meta", "block_meta": "meta", "time_meta": "meta",
@@ -109,7 +145,8 @@ def _resolve(kind: str, endpoint: str = None) -> str:
     per_service = os.environ.get(f"BLOCKDB_{kind.upper()}_ENDPOINT")
     if per_service:
         return per_service
-    return f"{_ELBS[_KIND_ELB[kind]]}:{_PORT}"
+    elbs = _ELBS_BY_ENV[_env()]
+    return f"{elbs[_KIND_ELB[kind]]}:{_PORT}"
 
 
 def _channel(kind: str, endpoint: str = None):
