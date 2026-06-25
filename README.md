@@ -248,10 +248,11 @@ print(align_time_at("2026-05-18 17:04:59"))   # -> "2026-05-18 17:05:00"
 - 该列**不能是主键 `id`**；整批共用同一 `condition`（服务端按请求级生效，而非逐行）。
 
 ```python
-# 余额只增不减：新值更大才覆盖，乱序 / 重放写入天然幂等
-users.upsert_rows(
-    [{"id": "u_001", "balance": 120}],
-    condition=("balance", "if_larger"),
+# 记录地址首次收到该 token 的时间：只保留更早的 time_at，
+# 乱序 / 重放写入下天然幂等（晚到的更大时间戳不会覆盖）
+address_token_received.upsert_rows(
+    [{"id": "xxx", "time_at": 12345}],
+    condition=("time_at", "if_smaller"),
 )
 ```
 
