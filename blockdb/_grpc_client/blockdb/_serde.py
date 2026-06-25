@@ -4,6 +4,7 @@ ResultSet deserialization uses LogicalType to restore the correct Python type pe
 """
 
 import datetime as _dt
+import json as _json
 
 
 def _import_pb2():
@@ -32,6 +33,10 @@ def py_to_value(v):
     TIMESTAMP/DATE 列服务端按字符串存取，故 datetime/date 在这里 format 成
     RFC3339 / 'YYYY-MM-DD' 字符串后落到 string_value——用户既可传字符串，也可
     直接传 datetime/date。注意 datetime 是 date 的子类，必须先判 datetime。
+
+    LIST/DICT/JSON 列同样按字符串存取：list/dict 在这里 json.dumps 成 JSON
+    字符串后落到 string_value，与读路径 restore_value 的 json.loads 对称
+    （写进去是 list/dict，读回来还是 list/dict）。
     """
     pb = _import_pb2()
     val = pb.Value()
@@ -51,6 +56,8 @@ def py_to_value(v):
         val.string_value = v
     elif isinstance(v, (bytes, bytearray)):
         val.bytes_value = bytes(v)
+    elif isinstance(v, (list, dict)):
+        val.string_value = _json.dumps(v, ensure_ascii=False)
     else:
         raise TypeError(f"unsupported Value type: {type(v).__name__}")
     return val
