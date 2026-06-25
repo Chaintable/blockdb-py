@@ -56,7 +56,8 @@ message FilterRowsResponse {
 message UpsertRowsRequest {
   string table_id = 1;
   repeated WriteRow rows = 2;
-  bool sync = 3;
+  optional UpsertCondition condition = 3;
+  bool sync = 4;
 }
 
 message UpsertRowsResponse {

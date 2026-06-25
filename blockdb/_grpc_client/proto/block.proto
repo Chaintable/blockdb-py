@@ -50,7 +50,8 @@ message UpsertBlockRequest {
   string table_id = 1;
   Block block = 2;
   repeated WriteRow rows = 3;
-  optional bool sync = 4;
+  optional UpsertCondition condition = 4;
+  optional bool sync = 5;
 }
 
 message UpsertBlockResponse {
@@ -61,7 +62,8 @@ message UpsertBlockBundleRequest {
   string table_id = 1;
   int64 bundle = 2;
   repeated WriteRow rows = 3;
-  optional bool sync = 4;
+  optional UpsertCondition condition = 4;
+  optional bool sync = 5;
 }
 
 message UpsertBlockBundleResponse {
