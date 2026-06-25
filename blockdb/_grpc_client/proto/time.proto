@@ -30,7 +30,8 @@ message UpsertTimeRowsRequest {
   string table_id = 1;
   string time_at = 2;
   repeated WriteRow rows = 3;
-  optional bool sync = 4;
+  optional UpsertCondition condition = 4;
+  optional bool sync = 5;
 }
 
 message UpsertTimeRowsResponse {

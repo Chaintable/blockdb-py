@@ -235,6 +235,26 @@ print(align_time_at("2026-05-18 17:04:59"))   # -> "2026-05-18 17:05:00"
 
 **建议默认**：交互式分析 / 单测 / 关键路径 → `sync=True`；批量回填几十万行 → `sync=False`，全部塞完再做一次小请求确认。
 
+### 写入：条件 upsert（`condition`）
+
+`upsert_rows` / `upsert_block` / `upsert_block_bundle` 都支持 `condition=(列名, mode)`，`mode ∈ {"if_smaller", "if_larger"}`：
+
+| mode | 语义 |
+|------|------|
+| `"if_larger"` | 行已存在时，**仅当新值的该列比库里大**才更新（典型：只增不减的高度 / 累计余额） |
+| `"if_smaller"` | 行已存在时，**仅当新值的该列比库里小**才更新（典型：取最小值 / 最早时间戳） |
+
+- 行**不存在**时照常插入，不受 condition 影响——condition 只约束「已存在行的更新」。
+- 该列**不能是主键 `id`**；整批共用同一 `condition`（服务端按请求级生效，而非逐行）。
+
+```python
+# 余额只增不减：新值更大才覆盖，乱序 / 重放写入天然幂等
+users.upsert_rows(
+    [{"id": "u_001", "balance": 120}],
+    condition=("balance", "if_larger"),
+)
+```
+
 ### 查询：`scan` vs `scan_iter`
 
 | 方法 | 行为 | 内存 | 选什么 |

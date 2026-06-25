@@ -119,7 +119,8 @@ def get_block_rows(table_id: str, block) -> list:
 
 # ---------- L2 write ----------
 
-def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
+def upsert_block(table_id: str, block, rows: list, sync: bool = False, condition=None) -> str:
+    # mock 不实现条件 upsert 语义，condition 仅为与真实实现保持签名一致而接收。
     block_id = block.id if hasattr(block, "id") else str(block)
     height = block.height if hasattr(block, "height") else None
     timestamp = block.timestamp if hasattr(block, "timestamp") else None
@@ -133,7 +134,9 @@ def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
     return _next_job_id()
 
 
-def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = False) -> str:
+def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = False,
+                        condition=None) -> str:
+    # mock 不实现条件 upsert 语义，condition 仅为与真实实现保持签名一致而接收。
     bucket = _bucket(table_id)
     for row in rows:
         if isinstance(row, dict):

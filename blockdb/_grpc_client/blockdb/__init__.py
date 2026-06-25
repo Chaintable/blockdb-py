@@ -97,16 +97,16 @@ def get_block_rows(table_id, block):
 
 # ---------- L2 write ----------
 
-def upsert_block(table_id, block, rows, sync=False):
+def upsert_block(table_id, block, rows, sync=False, condition=None):
     if _debug.is_debug():
         return _debug_log.log_upsert_block(table_id, rows)
-    return _table().upsert_block(table_id, block, rows, sync)
+    return _table().upsert_block(table_id, block, rows, sync, condition)
 
 
-def upsert_block_bundle(table_id, bundle, rows, sync=False):
+def upsert_block_bundle(table_id, bundle, rows, sync=False, condition=None):
     if _debug.is_debug():
         return _debug_log.log_upsert_block_bundle(table_id, bundle, rows)
-    return _table().upsert_block_bundle(table_id, bundle, rows, sync)
+    return _table().upsert_block_bundle(table_id, bundle, rows, sync, condition)
 
 
 # ---------- L2 time ----------
