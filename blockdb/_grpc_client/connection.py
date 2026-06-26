@@ -70,9 +70,13 @@ _KIND_ELB = {
     "block_subscribe": "subscribe",
 }
 
-# gRPC 默认 max_receive_message_length = 4MB，对 trace.eth 这种大表 SELECT *
-# 一次拉就会 RESOURCE_EXHAUSTED。统一抬到 64MB（send 也一并放宽）。
-_MAX_MSG_BYTES = 64 * 1024 * 1024
+# gRPC 默认 max_receive_message_length = 4MB，对 trace.eth 这种大表 SELECT *、
+# filter_rows 拉大批行时一次就会 RESOURCE_EXHAUSTED
+# （received message larger than max … vs. 4194304）。
+# 之前抬到 64MB 仍不够（实测响应可超 64MB），这里直接放开上限：gRPC 约定
+# -1 = 不限制（GRPC_ARG_MAX_{RECEIVE,SEND}_MESSAGE_LENGTH），即该参数能取到的最大值。
+# 真正的硬上限退化为进程内存；send 也一并放开，写入大批行同理。
+_MAX_MSG_BYTES = -1  # -1 = unlimited（gRPC 语义上的最大值）
 _CHANNEL_OPTIONS = [
     ("grpc.max_receive_message_length", _MAX_MSG_BYTES),
     ("grpc.max_send_message_length", _MAX_MSG_BYTES),
