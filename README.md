@@ -397,7 +397,7 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 
 ### Aligned —— 多表高度对齐
 
-状态机：trigger 表（`loose_align`）全部在高度 H ready **且** 每个 depends 表（`strict_align`）共识高度 ≥ H 才放行该 H 的 Block，每个高度只 yield 一次。**共识高度** = `_height` 区间表合并后"第一个 gap 之前的最高高度"。
+状态机：trigger 表（`loose_align`）全部在高度 H ready **且** 每个 depends 表（`strict_align`）共识高度 ≥ H 才放行该 H 的 Block，每个高度只 yield 一次。**共识高度** = `_height` 区间表中**起始高度最小那行的右边界**（`order_by block_height_start asc` + `limit=1`，不要求从 0 起）。
 
 ### TimeTable —— 物理时间维度
 
