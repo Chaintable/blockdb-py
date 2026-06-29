@@ -32,19 +32,17 @@
 
 **共识高度查询**
 每个 depends 表 `T` 对应一张 L1 子表 `T._height`（注意是下划线 `_height`，
-不是 `.height`）。每行是一段已处理的高度区间：
+不是 `.height`）。每行是一段已处理的高度区间（写入侧已合并成极大连续区间）：
     `{id: <uuid>, block_height_start: int, block_height_end: int}`
-共识高度 = 从最低 `block_height_start` 起、合并连续/重叠区间后**第一个连续段
-的末尾**（即第一个 gap 之前的最高高度）。
+共识高度 = **起始高度最小那行的 `block_height_end`**，即第一个连续区间的右边界
+（不要求从 0 起）。服务端 `order_by block_height_start asc` + `limit=1` 取首行。
 
 ⚠ 派生表如果漏处理中间块（含「空块」没提交 task），coverage 会出现 gap，
-共识高度就停在 gap 前——这正是 strict_align 想要的语义：depends 没全 ready
+最小起始区间就停在 gap 前——这正是 strict_align 想要的语义：depends 没全 ready
 的高度不放行。所以驱动侧要保证 depends 表**每个块都提交 task**（空块提交空
 task 推进 watermark），coverage 才连续、共识高度才会持续上涨。
 
 ### Phase 3 简化 / TODO
-- `_query_consensus_height` 当前一次性拉全部区间行在客户端合并；区间数大时
-  应改为服务端聚合 / 提供直接的 consensus-height 查询接口。
 - 乱序事件 / 跳块 / 回滚后已 yield 的 H 不做补偿。
 """
 
@@ -119,26 +117,19 @@ def _name_of(t):
 
 
 def _query_consensus_height(table_name: str) -> int:
-    """读 `<table_name>._height` 区间表，算共识高度（连续覆盖水位）。
+    """读 `<table_name>._height` 区间表，取共识高度。
 
-    `._height` 每行是一段已处理的高度区间：
+    `._height` 每行是一段已处理的高度区间（写入侧 HeightManager 已把相邻/重叠
+    区间合并成极大连续区间）：
         {id: <uuid>, block_height_start: int, block_height_end: int}
-    共识高度 = 从最低 start 起、合并连续/重叠区间后第一个连续段的末尾
-    （即第一个 gap 之前的最高高度）。无行时返回 0。
+    共识高度 = 起始高度最小那行的 `block_height_end`，即第一个连续区间的右边界
+    （不要求从 0 起）。无行时返回 0。
 
-    ⚠ 一次性拉全部区间行在客户端合并；区间数大时应改为服务端聚合。
+    服务端按 `block_height_start asc` 排序后取首行（`limit=1`），不再客户端全量
+    拉取 + 合并。
     """
     rows = Table(f"{table_name}._height").filter_rows(
-        filters="", order_by="block_height_start asc", limit=0)
+        filters="", order_by="block_height_start asc", limit=1)
     if not rows:
         return 0
-    rows = sorted(rows, key=lambda r: int(r.get("block_height_start", 0)))
-    cov_end = int(rows[0].get("block_height_end", 0))
-    for r in rows[1:]:
-        start = int(r.get("block_height_start", 0))
-        end = int(r.get("block_height_end", 0))
-        if start <= cov_end + 1:
-            cov_end = max(cov_end, end)
-        else:
-            break  # 第一个 gap，连续覆盖到此为止
-    return cov_end
+    return int(rows[0].get("block_height_end", 0))

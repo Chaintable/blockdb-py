@@ -41,6 +41,28 @@ df = pd.DataFrame(rows)
 
 ---
 
+## 🌐 环境与 Endpoint 配置
+
+SDK **默认连生产环境**，零配置即可用。需要连 dev/test 时，设一个环境变量即可：
+
+```bash
+export BLOCKDB_ENV=dev        # 只切 blockdb-py
+# 或
+export CHAINTABLE_ENV=dev     # 共享变量：blockx-py / blockdb-py 一起切（本包专属 BLOCKDB_ENV 优先）
+```
+
+- 取值不分大小写：`prod` / `production` → 生产（默认）；`dev` / `test` / `testing` / `staging` → dev/test。
+- 不设置即生产；给到无法识别的值会直接报错，不会静默连错环境。
+- 生产各服务 endpoint 已内置为默认值，无需手动配置。
+
+endpoint 解析优先级（高 → 低）：
+
+1. 显式参数 `endpoint`
+2. 单服务覆盖 `BLOCKDB_<KIND>_ENDPOINT`（如 `BLOCKDB_TABLE_READ_ENDPOINT`，临时调试用）
+3. `BLOCKDB_ENV` / `CHAINTABLE_ENV` 选定环境的默认 ELB
+
+---
+
 ## 💡 核心数据业务场景 Cookbook
 
 ### 场景 2.1 — 大表流式条件过滤（SQL `WHERE` 替代方案）
@@ -211,6 +233,27 @@ print(align_time_at("2026-05-18 17:04:59"))   # -> "2026-05-18 17:05:00"
 
 **建议默认**：交互式分析 / 单测 / 关键路径 → `sync=True`；批量回填几十万行 → `sync=False`，全部塞完再做一次小请求确认。
 
+### 写入：条件 upsert（`condition`）
+
+`upsert_rows` / `upsert_block` / `upsert_block_bundle` 都支持 `condition=(列名, mode)`，`mode ∈ {"if_smaller", "if_larger"}`：
+
+| mode | 语义 |
+|------|------|
+| `"if_larger"` | 行已存在时，**仅当新值的该列比库里大**才更新（典型：只增不减的高度 / 累计余额） |
+| `"if_smaller"` | 行已存在时，**仅当新值的该列比库里小**才更新（典型：取最小值 / 最早时间戳） |
+
+- 行**不存在**时照常插入，不受 condition 影响——condition 只约束「已存在行的更新」。
+- 该列**不能是主键 `id`**；整批共用同一 `condition`（服务端按请求级生效，而非逐行）。
+
+```python
+# 记录地址首次收到该 token 的时间：只保留更早的 time_at，
+# 乱序 / 重放写入下天然幂等（晚到的更大时间戳不会覆盖）
+address_token_received.upsert_rows(
+    [{"id": "xxx", "time_at": 12345}],
+    condition=("time_at", "if_smaller"),
+)
+```
+
 ### 查询：`scan` vs `scan_iter`
 
 | 方法 | 行为 | 内存 | 选什么 |
@@ -352,7 +395,7 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 
 ### Aligned —— 多表高度对齐
 
-状态机：trigger 表（`loose_align`）全部在高度 H ready **且** 每个 depends 表（`strict_align`）共识高度 ≥ H 才放行该 H 的 Block，每个高度只 yield 一次。**共识高度** = `_height` 区间表合并后"第一个 gap 之前的最高高度"。
+状态机：trigger 表（`loose_align`）全部在高度 H ready **且** 每个 depends 表（`strict_align`）共识高度 ≥ H 才放行该 H 的 Block，每个高度只 yield 一次。**共识高度** = `_height` 区间表中**起始高度最小那行的右边界**（`order_by block_height_start asc` + `limit=1`，不要求从 0 起）。
 
 ### TimeTable —— 物理时间维度
 
