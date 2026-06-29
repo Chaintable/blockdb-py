@@ -73,7 +73,7 @@ def value_to_py(val):
 
 def resultset_to_rows(rs) -> list:
     """common_pb2.ResultSet → list[dict]，列名对齐 ColumnMeta.name，类型按 LogicalType 还原。"""
-    from blockdb.logical_type import restore_value
+    from blockdb._logical_type import restore_value
     col_meta = [(c.name, c.logical_type) for c in rs.columns]
     out = []
     for row in rs.rows:

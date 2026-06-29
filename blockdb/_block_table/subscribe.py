@@ -17,7 +17,7 @@
 """
 
 from blockdb._grpc_client import blockdb as _client
-from blockdb.block_table.block import Block
+from blockdb._block_table.block import Block
 
 
 class Subscribe:
