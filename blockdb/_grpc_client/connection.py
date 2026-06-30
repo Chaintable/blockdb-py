@@ -87,19 +87,15 @@ _CHANNEL_OPTIONS = [
 # Pass None to restore the default gRPC behaviour.
 _channel_factory = None
 
-# ─── 临时方案：非 meta 服务经 UDS 走 notebook 执行引擎的 proxy ──────────────────
+# ─── 临时方案：所有服务经 UDS 走 notebook 执行引擎的 proxy ──────────────────────
 # 链路：sdk --UDS--> proxy --TCP--> blockDB。设置了 PROXY_SOCKET_PATH（例如
-# /var/task/proxy.sock）时，下列「非 meta」服务全部走这一个 socket 打到 proxy，
+# /var/task/proxy.sock）时，全部服务（含 meta 三件套）都走这一个 socket 打到 proxy，
 # 由 proxy 按 gRPC 方法路径 /blockdb.v1.<Service>/<Method> 转发到各后端，所以单个
-# socket 就能承载全部非 meta 服务。meta 三件套本期仍直连 dev ELB。
+# socket 就能承载所有服务。proxy ingress 已注册 Block/Table/Time 的 Meta service 转发。
 #
-# TODO(临时, 待统一): 未来所有服务（含 meta）统一走 proxy。届时——
-#   · 读不到 PROXY_SOCKET_PATH，或
-#   · socket 连不上
-#   ——都将直接抛异常，不再像现在这样回落到 dev ELB 默认 endpoint（现阶段保留回落，便于过渡）。
+# TODO(临时, 待统一): 现阶段读不到 PROXY_SOCKET_PATH / socket 连不上时仍回落到 dev ELB
+# 默认 endpoint，便于过渡；未来统一后这两种情况都将直接抛异常、不再回落。
 _PROXY_ENV = "PROXY_SOCKET_PATH"
-# meta 服务本期不走 proxy。
-_META_KINDS = frozenset({"table_meta", "block_meta", "time_meta"})
 
 # 每个 kind 的路由只往 stdout 打印一次：channel 是每发 RPC 新建的，不去重会刷屏。
 _logged_kinds: set = set()
@@ -118,7 +114,7 @@ def _target(kind: str, endpoint: str = None):
     via ∈ {"proxy(UDS)", "elb"}，仅用于路由日志。显式 endpoint（调试用）优先级最高，
     会绕开 proxy。
     """
-    if not endpoint and kind not in _META_KINDS:
+    if not endpoint:
         sock = os.environ.get(_PROXY_ENV)
         if sock:
             return f"unix:{sock}", "proxy(UDS)"
