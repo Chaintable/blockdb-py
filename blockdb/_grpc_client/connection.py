@@ -66,70 +66,69 @@ def set_channel_factory(factory) -> None:
     _channel_factory = factory
 
 
-def _target(kind: str, endpoint: str = None):
-    if endpoint:
-        return endpoint, "explicit"
+def _proxy_target() -> str:
+    """返回 UDS proxy target；PROXY_SOCKET_PATH 未设时 raise。"""
     sock = os.environ.get(_PROXY_ENV)
-    if sock:
-        return f"unix:{sock}", "proxy(UDS)"
-    raise RuntimeError(
-        "PROXY_SOCKET_PATH not set; blockdb only supports proxy connections. "
-        "Set PROXY_SOCKET_PATH to the proxy Unix socket path."
-    )
+    if not sock:
+        raise RuntimeError(
+            "PROXY_SOCKET_PATH not set; blockdb only supports proxy connections. "
+            "Set PROXY_SOCKET_PATH to the proxy Unix socket path."
+        )
+    return f"unix:{sock}"
 
 
-def _channel(kind: str, endpoint: str = None):
+def _channel(kind: str):
     if _channel_factory is not None:
         _log_route(kind, "<factory>", "factory")
         return _channel_factory(kind)
-    target, via = _target(kind, endpoint)
-    _log_route(kind, target, via)
+    target = _proxy_target()
+    _log_route(kind, target, "proxy(UDS)")
     return grpc.insecure_channel(target, options=_CHANNEL_OPTIONS)
 
 
-def table_read_channel(endpoint: str = None):
-    return _channel("table_read", endpoint)
+def table_read_channel():
+    return _channel("table_read")
 
 
-def table_write_channel(endpoint: str = None):
-    return _channel("table_write", endpoint)
+def table_write_channel():
+    return _channel("table_write")
 
 
-def block_read_channel(endpoint: str = None):
-    return _channel("block_read", endpoint)
+def block_read_channel():
+    return _channel("block_read")
 
 
-def block_blockread_channel(endpoint: str = None):
-    return _channel("block_blockread", endpoint)
+def block_blockread_channel():
+    return _channel("block_blockread")
 
 
-def block_write_channel(endpoint: str = None):
-    return _channel("block_write", endpoint)
+def block_write_channel():
+    return _channel("block_write")
 
 
-def block_subscribe_channel(endpoint: str = None):
-    return _channel("block_subscribe", endpoint)
+def block_subscribe_channel():
+    return _channel("block_subscribe")
 
 
-def time_read_channel(endpoint: str = None):
-    return _channel("time_read", endpoint)
+def time_read_channel():
+    return _channel("time_read")
 
 
-def time_write_channel(endpoint: str = None):
-    return _channel("time_write", endpoint)
+def time_write_channel():
+    return _channel("time_write")
 
 
-def time_meta_channel(endpoint: str = None):
-    return _channel("time_meta", endpoint)
+def time_meta_channel():
+    return _channel("time_meta")
 
 
-def table_meta_channel(endpoint: str = None):
-    return _channel("table_meta", endpoint)
+def table_meta_channel():
+    return _channel("table_meta")
 
 
-def block_meta_channel(endpoint: str = None):
-    return _channel("block_meta", endpoint)
+def block_meta_channel():
+    return _channel("block_meta")
 
 
-def table_scan_channel(endpoint: str = None):
-    return _channel("table_scan", endpoint)
+def table_scan_channel():
+    return _channel("table_scan")
