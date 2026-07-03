@@ -142,6 +142,9 @@ class Column:
     def in_(self, values):
         return _In(self.name, list(values))
 
+    def not_in(self, values):
+        return _Not(_In(self.name, list(values)))
+
     def __hash__(self):
         return hash(self.name)
 
