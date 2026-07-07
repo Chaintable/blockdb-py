@@ -6,7 +6,10 @@ proxy 按 gRPC 方法路径 /blockdb.v1.<Service>/<Method> 转发到对应后端
 直连 ELB 或内网 endpoint 不再支持；显式传入 endpoint 参数仅供调试使用。
 """
 
+import atexit
 import os
+import threading
+
 import grpc
 
 # gRPC 默认 max_receive_message_length = 4MB，对 trace.eth 这种大表 SELECT *
@@ -43,6 +46,14 @@ _PROXY_ENV = "PROXY_SOCKET_PATH"
 # 每个 kind 的路由只往 stdout 打印一次。
 _logged_kinds: set = set()
 
+# 按 kind 缓存并复用 gRPC channel。此前每次 RPC 都 grpc.insecure_channel() 新建、
+# 用完即丢，从不 close——channel 一旦发起 RPC 便挂起一个后台 connectivity-poller
+# 线程把自己引用住，GC 回收不掉，于是「线程数 = 调用次数」线性泄漏（RSS 随之直线
+# 上涨）。channel 本身线程安全、天生可跨 stub / 并发复用，故按 kind 缓存单例即可根治。
+# factory 注入路径（blockx_executor 拦截）不缓存，保持原有每 call 交给 factory 的语义。
+_channel_cache: dict = {}
+_cache_lock = threading.Lock()
+
 
 def _log_route(kind: str, target: str, via: str) -> None:
     if kind in _logged_kinds:
@@ -63,7 +74,20 @@ def set_channel_factory(factory) -> None:
     Pass *None* to restore the built-in gRPC channel creation.
     """
     global _channel_factory
-    _channel_factory = factory
+    with _cache_lock:
+        _channel_factory = factory
+        # 切换连接模式：丢弃并关闭此前缓存的真实 channel。
+        _close_cached_locked()
+
+
+def _close_cached_locked() -> None:
+    """关闭并清空缓存的 channel。调用方须已持 _cache_lock。"""
+    for ch in _channel_cache.values():
+        try:
+            ch.close()
+        except Exception:
+            pass
+    _channel_cache.clear()
 
 
 def _proxy_target() -> str:
@@ -81,9 +105,23 @@ def _channel(kind: str):
     if _channel_factory is not None:
         _log_route(kind, "<factory>", "factory")
         return _channel_factory(kind)
-    target = _proxy_target()
-    _log_route(kind, target, "proxy(UDS)")
-    return grpc.insecure_channel(target, options=_CHANNEL_OPTIONS)
+    with _cache_lock:
+        ch = _channel_cache.get(kind)
+        if ch is None:
+            target = _proxy_target()  # 未设 PROXY_SOCKET_PATH 时在此 raise，不落缓存
+            _log_route(kind, target, "proxy(UDS)")
+            ch = grpc.insecure_channel(target, options=_CHANNEL_OPTIONS)
+            _channel_cache[kind] = ch
+        return ch
+
+
+def close_all_channels() -> None:
+    """关闭所有缓存的 channel（进程退出时自动调用，也可手动调用做清理）。"""
+    with _cache_lock:
+        _close_cached_locked()
+
+
+atexit.register(close_all_channels)
 
 
 def table_read_channel():
