@@ -22,18 +22,13 @@ class BlockTable:
     def get_block_rows(self, block):
         return _client.get_block_rows(self.name, block)
 
-    def upsert_block(self, block, rows, sync: bool = False, condition=None):
-        """写入/更新某个 block 的行。
+    def upsert_block(self, block, rows, sync: bool = False):
+        """写入/更新某个 block 的行。"""
+        return _client.upsert_block(self.name, block, rows, sync)
 
-        condition=(列名, "if_smaller"|"if_larger") 时走「条件 upsert」：行已存在时，
-        仅当新值的该列比库里更小/更大才更新（行不存在则插入），可用于只增不减的
-        余额/高度等单调写。该列不能是主键 id；整批共用同一 condition。
-        """
-        return _client.upsert_block(self.name, block, rows, sync, condition)
-
-    def upsert_block_bundle(self, bundle, rows, sync: bool = False, condition=None):
-        """按 bundle 批量写入/更新行。condition 语义同 upsert_block。"""
-        return _client.upsert_block_bundle(self.name, bundle, rows, sync, condition)
+    def upsert_block_bundle(self, bundle, rows, sync: bool = False):
+        """按 bundle 批量写入/更新行。"""
+        return _client.upsert_block_bundle(self.name, bundle, rows, sync)
 
     @property
     def meta(self):

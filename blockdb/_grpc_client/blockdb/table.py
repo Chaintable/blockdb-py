@@ -144,32 +144,25 @@ def get_block_rows(table_id: str, block) -> list:
 
 # ---------- Block Write ----------
 
-def upsert_block(table_id: str, block, rows: list, sync: bool = False, condition=None) -> str:
-    """condition=(column, "if_smaller"|"if_larger") 时走服务端条件 upsert。"""
+def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
     stub = block_pb2_grpc.BlockWriteServiceStub(connection.block_write_channel())
     req = block_pb2.UpsertBlockRequest(
         table_id=table_id,
         block=_block_pb(block),
         rows=_serde.rows_to_writerows(rows),
-        condition=_serde.build_upsert_condition(condition),
         sync=sync,
     )
     resp = stub.UpsertBlock(req)
     return resp.result.job_id
 
 
-def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = False,
-                        condition=None) -> str:
-    """按 bundle（int64 高度区间标识）批量 upsert 多行，不携带单个 Block 元信息。
-
-    condition=(column, "if_smaller"|"if_larger") 时走服务端条件 upsert。
-    """
+def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = False) -> str:
+    """按 bundle（int64 高度区间标识）批量 upsert 多行，不携带单个 Block 元信息。"""
     stub = block_pb2_grpc.BlockWriteServiceStub(connection.block_write_channel())
     req = block_pb2.UpsertBlockBundleRequest(
         table_id=table_id,
         bundle=bundle,
         rows=_serde.rows_to_writerows(rows),
-        condition=_serde.build_upsert_condition(condition),
         sync=sync,
     )
     resp = stub.UpsertBlockBundle(req)
