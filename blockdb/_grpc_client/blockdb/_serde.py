@@ -72,16 +72,23 @@ def value_to_py(val):
 
 
 def resultset_to_rows(rs) -> list:
-    """common_pb2.ResultSet → list[dict]，列名对齐 ColumnMeta.name，类型按 LogicalType 还原。"""
-    from blockdb._logical_type import restore_value
-    col_meta = [(c.name, c.logical_type) for c in rs.columns]
+    """common_pb2.ResultSet → list[dict]，列名对齐 ColumnMeta.name，类型按 LogicalType 还原。
+
+    restore 函数按列 resolve 一次、行循环内直接调用——logical_type 是列级属性，
+    逐 cell 重复 normalize（enum 构造 + 正则）在大扫描里会成为 CPU 热点。
+    """
+    from blockdb._logical_type import resolve_restorer
+    col_meta = [(c.name, resolve_restorer(c.logical_type)) for c in rs.columns]
+    n_cols = len(col_meta)
     out = []
     for row in rs.rows:
         d = {}
         for i, cell in enumerate(row.values):
-            name, lt = col_meta[i] if i < len(col_meta) else (f"col_{i}", "")
-            raw = value_to_py(cell)
-            d[name] = restore_value(lt, raw) if lt else raw
+            if i < n_cols:
+                name, restore = col_meta[i]
+                d[name] = restore(value_to_py(cell))
+            else:
+                d[f"col_{i}"] = value_to_py(cell)
         out.append(d)
     return out
 

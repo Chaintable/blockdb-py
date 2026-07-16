@@ -6,6 +6,8 @@ Provides a Value → Python type conversion helper for ResultSet deserialization
 
 from enum import Enum
 import datetime
+import functools
+import json
 import re
 
 
@@ -93,56 +95,102 @@ def _normalize(logical_type: str) -> "LogicalType | None":
     return _SQL_ALIASES.get(base)
 
 
+# ---------- 逐类型转换函数（raw = proto Value oneof 解包出的 str/int/float/bool/bytes） ----------
+
+def _restore_identity(raw):
+    return raw
+
+
+def _restore_str(raw):
+    return str(raw) if raw is not None else None
+
+
+def _restore_int(raw):
+    return int(raw) if raw is not None else None
+
+
+def _restore_float(raw):
+    return float(raw) if raw is not None else None
+
+
+def _restore_bool(raw):
+    return bool(raw) if raw is not None else None
+
+
+def _restore_date(raw):
+    if isinstance(raw, str):
+        return datetime.date.fromisoformat(raw)
+    return raw
+
+
+def _restore_timestamp(raw):
+    if raw is None:
+        return None
+    if isinstance(raw, (int, float)):
+        return datetime.datetime.fromtimestamp(raw, tz=datetime.timezone.utc)
+    if isinstance(raw, str):
+        s = raw.replace("Z", "+00:00")
+        try:
+            return datetime.datetime.fromisoformat(s)
+        except ValueError:
+            return raw
+    return raw
+
+
+def _restore_json(raw):
+    if isinstance(raw, str):
+        try:
+            return json.loads(raw)
+        except (ValueError, TypeError):
+            pass
+    return raw
+
+
+_RESTORERS = {
+    LogicalType.STRING: _restore_str,
+    LogicalType.HASH: _restore_str,
+    LogicalType.ADDRESS: _restore_str,
+    LogicalType.TOKENID: _restore_str,
+    LogicalType.TXID: _restore_str,
+    LogicalType.BLOCKID: _restore_str,
+    LogicalType.CHAINID: _restore_str,
+    LogicalType.TEXT: _restore_str,
+    LogicalType.UINT256: _restore_str,
+    LogicalType.DATASET: _restore_str,
+    LogicalType.LOGO: _restore_str,
+    LogicalType.BLOCKHEIGHT: _restore_int,
+    LogicalType.INT: _restore_int,
+    LogicalType.FLOAT: _restore_float,
+    LogicalType.BOOLEAN: _restore_bool,
+    LogicalType.DATE: _restore_date,
+    LogicalType.TIMESTAMP: _restore_timestamp,
+    LogicalType.LIST: _restore_json,
+    LogicalType.DICT: _restore_json,
+    LogicalType.OBJECT: _restore_json,
+    LogicalType.JSON: _restore_json,
+}
+
+
+@functools.lru_cache(maxsize=None)
+def _resolve_cached(logical_type: str):
+    return _RESTORERS.get(_normalize(logical_type), _restore_identity)
+
+
+def resolve_restorer(logical_type):
+    """logical_type 字符串 → 转换函数（未知类型回 identity）。
+
+    _normalize（enum 构造 + 正则剥参数）按类型字符串只算一次并缓存；
+    ResultSet 反序列化按列 resolve 一次后逐 cell 直接调用，别逐 cell 走 restore_value。
+    """
+    if not isinstance(logical_type, str):
+        return _restore_identity
+    return _resolve_cached(logical_type)
+
+
 def restore_value(logical_type: str, raw):
     """Convert a raw proto Value (already unwrapped to Python primitive) to its logical Python type.
 
     raw is the result of unwrapping a proto Value oneof — one of str, int, float, bool, bytes.
     Returns the appropriate Python type per the blockDBproto.md type table.
     """
-    lt = _normalize(logical_type)
-    if lt is None:
-        return raw
-
-    if lt in (LogicalType.STRING, LogicalType.HASH, LogicalType.ADDRESS,
-              LogicalType.TOKENID, LogicalType.TXID, LogicalType.BLOCKID,
-              LogicalType.CHAINID, LogicalType.TEXT, LogicalType.UINT256,
-              LogicalType.DATASET, LogicalType.LOGO):
-        return str(raw) if raw is not None else None
-
-    if lt in (LogicalType.BLOCKHEIGHT, LogicalType.INT):
-        return int(raw) if raw is not None else None
-
-    if lt == LogicalType.FLOAT:
-        return float(raw) if raw is not None else None
-
-    if lt == LogicalType.BOOLEAN:
-        return bool(raw) if raw is not None else None
-
-    if lt == LogicalType.DATE:
-        if isinstance(raw, str):
-            return datetime.date.fromisoformat(raw)
-        return raw
-
-    if lt == LogicalType.TIMESTAMP:
-        if raw is None:
-            return None
-        if isinstance(raw, (int, float)):
-            return datetime.datetime.fromtimestamp(raw, tz=datetime.timezone.utc)
-        if isinstance(raw, str):
-            s = raw.replace("Z", "+00:00")
-            try:
-                return datetime.datetime.fromisoformat(s)
-            except ValueError:
-                return raw
-        return raw
-
-    if lt in (LogicalType.LIST, LogicalType.DICT, LogicalType.OBJECT, LogicalType.JSON):
-        if isinstance(raw, str):
-            import json
-            try:
-                return json.loads(raw)
-            except (ValueError, TypeError):
-                pass
-        return raw
-
-    return raw
+    return resolve_restorer(logical_type)(raw)
