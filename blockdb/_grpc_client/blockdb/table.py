@@ -105,7 +105,7 @@ def _block_pb(block) -> "common_pb2.Block":
         return pb
     pb.block_id = getattr(block, "id", "") or ""
     pb.height = getattr(block, "height", 0) or 0
-    pb.timestamp = getattr(block, "timestamp", 0) or 0
+    pb.timestamp = getattr(block, "timestamp", "") or ""
     return pb
 
 

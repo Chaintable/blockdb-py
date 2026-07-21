@@ -5,7 +5,6 @@ Provides a Value → Python type conversion helper for ResultSet deserialization
 """
 
 from enum import Enum
-import datetime
 import functools
 import json
 import re
@@ -117,26 +116,6 @@ def _restore_bool(raw):
     return bool(raw) if raw is not None else None
 
 
-def _restore_date(raw):
-    if isinstance(raw, str):
-        return datetime.date.fromisoformat(raw)
-    return raw
-
-
-def _restore_timestamp(raw):
-    if raw is None:
-        return None
-    if isinstance(raw, (int, float)):
-        return datetime.datetime.fromtimestamp(raw, tz=datetime.timezone.utc)
-    if isinstance(raw, str):
-        s = raw.replace("Z", "+00:00")
-        try:
-            return datetime.datetime.fromisoformat(s)
-        except ValueError:
-            return raw
-    return raw
-
-
 def _restore_json(raw):
     if isinstance(raw, str):
         try:
@@ -162,8 +141,9 @@ _RESTORERS = {
     LogicalType.INT: _restore_int,
     LogicalType.FLOAT: _restore_float,
     LogicalType.BOOLEAN: _restore_bool,
-    LogicalType.DATE: _restore_date,
-    LogicalType.TIMESTAMP: _restore_timestamp,
+    # 时间类型统一直面字符串：TIMESTAMP=RFC3339、DATE='YYYY-MM-DD'，不再还原成 datetime/date。
+    LogicalType.DATE: _restore_str,
+    LogicalType.TIMESTAMP: _restore_str,
     LogicalType.LIST: _restore_json,
     LogicalType.DICT: _restore_json,
     LogicalType.OBJECT: _restore_json,

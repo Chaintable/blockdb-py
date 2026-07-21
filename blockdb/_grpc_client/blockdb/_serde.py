@@ -3,7 +3,6 @@
 ResultSet deserialization uses LogicalType to restore the correct Python type per column.
 """
 
-import datetime as _dt
 import json as _json
 
 
@@ -13,26 +12,12 @@ def _import_pb2():
     return common_pb2
 
 
-def _datetime_to_rfc3339(dt: _dt.datetime) -> str:
-    """datetime → RFC3339 字符串（TIMESTAMP 列的写入口径）。
-
-    naive（无 tzinfo）当作 UTC；tz-aware 保留其偏移。'+00:00' 归一成 'Z'，与读路径
-    （restore_value 把服务端的 RFC3339 还原成 datetime）口径一致。
-    """
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=_dt.timezone.utc)
-    s = dt.isoformat()
-    if s.endswith("+00:00"):
-        s = s[:-6] + "Z"
-    return s
-
-
 def py_to_value(v):
     """Python 值 → common_pb2.Value（按类型分发到 oneof）。
 
-    TIMESTAMP/DATE 列服务端按字符串存取，故 datetime/date 在这里 format 成
-    RFC3339 / 'YYYY-MM-DD' 字符串后落到 string_value——用户既可传字符串，也可
-    直接传 datetime/date。注意 datetime 是 date 的子类，必须先判 datetime。
+    TIMESTAMP/DATE 列服务端按字符串存取，写入统一直面字符串（TIMESTAMP=RFC3339、
+    DATE='YYYY-MM-DD'），与读路径（restore_value 原样返回字符串）口径一致；不再接受
+    datetime/date（传进来会走到末尾 raise TypeError）。
 
     LIST/DICT/JSON 列同样按字符串存取：list/dict 在这里 json.dumps 成 JSON
     字符串后落到 string_value，与读路径 restore_value 的 json.loads 对称
@@ -44,10 +29,6 @@ def py_to_value(v):
         return val  # 无 oneof 被设置 = null
     if isinstance(v, bool):
         val.bool_value = v
-    elif isinstance(v, _dt.datetime):
-        val.string_value = _datetime_to_rfc3339(v)
-    elif isinstance(v, _dt.date):
-        val.string_value = v.isoformat()  # 'YYYY-MM-DD'
     elif isinstance(v, int):
         val.int_value = v
     elif isinstance(v, float):

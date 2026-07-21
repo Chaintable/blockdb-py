@@ -11,7 +11,7 @@ from dataclasses import dataclass
 class BlockData:
     id: str
     height: int
-    timestamp: int
+    timestamp: str
 
 
 @dataclass
