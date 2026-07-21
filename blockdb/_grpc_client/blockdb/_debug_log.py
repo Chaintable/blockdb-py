@@ -32,7 +32,11 @@ _fd = None  # 缓存的 FIFO 写 fd；None 表示未打开或上次写失败需�
 
 def _json_default(o):
     if isinstance(o, _dt.datetime):
-        return int(o.timestamp())
+        # 与全仓时间戳口径一致：datetime → RFC3339 字符串（naive 当 UTC，'+00:00'→'Z'）。
+        if o.tzinfo is None:
+            o = o.replace(tzinfo=_dt.timezone.utc)
+        s = o.isoformat()
+        return s[:-6] + "Z" if s.endswith("+00:00") else s
     if isinstance(o, (bytes, bytearray)):
         return "0x" + o.hex()
     return str(o)
