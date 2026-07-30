@@ -25,7 +25,7 @@ from blockdb._grpc_client.blockdb import _serde  # noqa: E402
 # ---------- Table Read ----------
 
 def get_row(table_id: str, row_id) -> dict:
-    stub = table_pb2_grpc.TableReadServiceStub(connection.table_read_channel())
+    stub = connection.get_stub("table_read", table_pb2_grpc.TableReadServiceStub)
     req = table_pb2.GetRowRequest(table_id=table_id, row_id=_serde.py_to_value(row_id))
     resp = stub.GetRow(req)
     rows = _serde.resultset_to_rows(resp.result)
@@ -33,7 +33,7 @@ def get_row(table_id: str, row_id) -> dict:
 
 
 def batch_get_rows(table_id: str, row_ids) -> list:
-    stub = table_pb2_grpc.TableReadServiceStub(connection.table_read_channel())
+    stub = connection.get_stub("table_read", table_pb2_grpc.TableReadServiceStub)
     req = table_pb2.BatchGetRowsRequest(
         table_id=table_id,
         row_ids=[_serde.py_to_value(r) for r in row_ids],
@@ -44,7 +44,7 @@ def batch_get_rows(table_id: str, row_ids) -> list:
 
 def filter_rows(table_id: str, filters: str = "", order_by: str = "",
                 limit: int = 0, offset: int = 0) -> list:
-    stub = table_pb2_grpc.TableReadServiceStub(connection.table_read_channel())
+    stub = connection.get_stub("table_read", table_pb2_grpc.TableReadServiceStub)
     req = table_pb2.FilterRowsRequest(
         table_id=table_id, filters=filters, order_by=order_by,
         limit=limit, offset=offset,
@@ -59,7 +59,7 @@ def scan_iter(sql: str):
     服务端 proto: `message ScanRequest { string sql = 1; }`。整段 SQL 由调用方
     自己拼，wrapper 透传。
     """
-    stub = table_pb2_grpc.TableScanServiceStub(connection.table_scan_channel())
+    stub = connection.get_stub("table_scan", table_pb2_grpc.TableScanServiceStub)
     req = table_pb2.ScanRequest(sql=sql)
     for resp in stub.Scan(req):
         for row in _serde.resultset_to_rows(resp.result):
@@ -75,7 +75,7 @@ def scan(sql: str) -> list:
 
 def upsert_rows(table_id: str, rows: list, sync: bool = False, condition=None) -> str:
     """condition=(column, "if_smaller"|"if_larger") 时走服务端条件 upsert。"""
-    stub = table_pb2_grpc.TableWriteServiceStub(connection.table_write_channel())
+    stub = connection.get_stub("table_write", table_pb2_grpc.TableWriteServiceStub)
     req = table_pb2.UpsertRowsRequest(
         table_id=table_id,
         rows=_serde.rows_to_writerows(rows),
@@ -87,7 +87,7 @@ def upsert_rows(table_id: str, rows: list, sync: bool = False, condition=None) -
 
 
 def delete_rows(table_id: str, row_ids, sync: bool = False) -> str:
-    stub = table_pb2_grpc.TableWriteServiceStub(connection.table_write_channel())
+    stub = connection.get_stub("table_write", table_pb2_grpc.TableWriteServiceStub)
     req = table_pb2.DeleteRowsRequest(
         table_id=table_id,
         row_ids=[_serde.py_to_value(r) for r in row_ids],
@@ -110,7 +110,7 @@ def _block_pb(block) -> "common_pb2.Block":
 
 
 def get_event(table_id: str, event_id, current_block=None) -> dict:
-    stub = block_pb2_grpc.BlockReadServiceStub(connection.block_read_channel())
+    stub = connection.get_stub("block_read", block_pb2_grpc.BlockReadServiceStub)
     req = block_pb2.GetEventRequest(
         table_id=table_id,
         event_id=_serde.py_to_value(event_id),
@@ -122,7 +122,7 @@ def get_event(table_id: str, event_id, current_block=None) -> dict:
 
 
 def get_state(table_id: str, state_id, current_block=None) -> dict:
-    stub = block_pb2_grpc.BlockReadServiceStub(connection.block_read_channel())
+    stub = connection.get_stub("block_read", block_pb2_grpc.BlockReadServiceStub)
     req = block_pb2.GetStateRequest(
         table_id=table_id,
         state_id=_serde.py_to_value(state_id),
@@ -136,7 +136,10 @@ def get_state(table_id: str, state_id, current_block=None) -> dict:
 # ---------- L2 BlockRead ----------
 
 def get_block_rows(table_id: str, block) -> list:
-    stub = block_pb2_grpc.L2BlockReadServiceStub(connection.block_blockread_channel())
+    stub = connection.get_stub(
+        "block_blockread",
+        block_pb2_grpc.L2BlockReadServiceStub,
+    )
     req = block_pb2.GetBlockRowsRequest(table_id=table_id, block=_block_pb(block))
     resp = stub.GetBlockRows(req)
     return _serde.resultset_to_rows(resp.result)
@@ -145,7 +148,7 @@ def get_block_rows(table_id: str, block) -> list:
 # ---------- Block Write ----------
 
 def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
-    stub = block_pb2_grpc.BlockWriteServiceStub(connection.block_write_channel())
+    stub = connection.get_stub("block_write", block_pb2_grpc.BlockWriteServiceStub)
     req = block_pb2.UpsertBlockRequest(
         table_id=table_id,
         block=_block_pb(block),
@@ -158,7 +161,7 @@ def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
 
 def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = False) -> str:
     """按 bundle（int64 高度区间标识）批量 upsert 多行，不携带单个 Block 元信息。"""
-    stub = block_pb2_grpc.BlockWriteServiceStub(connection.block_write_channel())
+    stub = connection.get_stub("block_write", block_pb2_grpc.BlockWriteServiceStub)
     req = block_pb2.UpsertBlockBundleRequest(
         table_id=table_id,
         bundle=bundle,
@@ -173,7 +176,7 @@ def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = Fal
 
 def get_value(table_id: str, row_id: str, time_at: str) -> dict:
     """查询某对象在某时间桶时的状态。row_id / time_at 按 proto 是裸 string。"""
-    stub = time_pb2_grpc.TimeReadServiceStub(connection.time_read_channel())
+    stub = connection.get_stub("time_read", time_pb2_grpc.TimeReadServiceStub)
     req = time_pb2.GetValueRequest(table_id=table_id, row_id=row_id, time_at=time_at)
     resp = stub.GetValue(req)
     rows = _serde.resultset_to_rows(resp.result)
@@ -184,7 +187,7 @@ def get_value(table_id: str, row_id: str, time_at: str) -> dict:
 
 def upsert_time_rows(table_id: str, time_at: str, rows: list, sync: bool = False) -> str:
     """往某个时间桶内批量 upsert 多行。行内若带 time_at 由服务端忽略。"""
-    stub = time_pb2_grpc.TimeWriteServiceStub(connection.time_write_channel())
+    stub = connection.get_stub("time_write", time_pb2_grpc.TimeWriteServiceStub)
     req = time_pb2.UpsertTimeRowsRequest(
         table_id=table_id,
         time_at=time_at,

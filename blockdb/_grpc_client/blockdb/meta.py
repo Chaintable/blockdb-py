@@ -51,19 +51,19 @@ def _table_metadata_to_dict(m) -> dict:
 
 
 def get_table(table_id: str) -> dict:
-    stub = table_meta_pb2_grpc.TableMetaServiceStub(connection.table_meta_channel())
+    stub = connection.get_stub("table_meta", table_meta_pb2_grpc.TableMetaServiceStub)
     resp = stub.GetTable(table_meta_pb2.GetTableRequest(table_id=table_id))
     return _table_metadata_to_dict(resp.table_metadata)
 
 
 def create_table(table_id: str, type: str = "") -> None:
-    stub = table_meta_pb2_grpc.TableMetaServiceStub(connection.table_meta_channel())
+    stub = connection.get_stub("table_meta", table_meta_pb2_grpc.TableMetaServiceStub)
     stub.CreateTable(table_meta_pb2.CreateTableRequest(table_id=table_id, type=type))
 
 
 def save_table(table_id: str, columns: list = None, indexes: list = None) -> None:
     """columns / indexes: list[dict]，dict 格式见 _column_to_dict / _index_to_dict."""
-    stub = table_meta_pb2_grpc.TableMetaServiceStub(connection.table_meta_channel())
+    stub = connection.get_stub("table_meta", table_meta_pb2_grpc.TableMetaServiceStub)
     pb_cols = [
         table_meta_pb2.Column(
             table_id=c.get("table_id", table_id),
@@ -86,12 +86,12 @@ def save_table(table_id: str, columns: list = None, indexes: list = None) -> Non
 
 
 def drop_table(table_id: str) -> None:
-    stub = table_meta_pb2_grpc.TableMetaServiceStub(connection.table_meta_channel())
+    stub = connection.get_stub("table_meta", table_meta_pb2_grpc.TableMetaServiceStub)
     stub.DropTable(table_meta_pb2.DropTableRequest(table_id=table_id))
 
 
 def list_table(regex: str = ".*", type: str = "") -> list:
-    stub = table_meta_pb2_grpc.TableMetaServiceStub(connection.table_meta_channel())
+    stub = connection.get_stub("table_meta", table_meta_pb2_grpc.TableMetaServiceStub)
     resp = stub.ListTable(table_meta_pb2.ListTableRequest(regex=regex, type=type))
     return [_table_to_dict(t) for t in resp.tables]
 
@@ -120,19 +120,19 @@ def _block_metadata_to_dict(m) -> dict:
 
 
 def get_block_table(table_id: str) -> dict:
-    stub = block_meta_pb2_grpc.BlockMetaServiceStub(connection.block_meta_channel())
+    stub = connection.get_stub("block_meta", block_meta_pb2_grpc.BlockMetaServiceStub)
     resp = stub.GetBlockTable(block_meta_pb2.GetBlockTableRequest(table_id=table_id))
     return _block_metadata_to_dict(resp.block_table_metadata)
 
 
 def create_block_table(table_id: str, type: str = "", chain_id: str = "") -> None:
-    stub = block_meta_pb2_grpc.BlockMetaServiceStub(connection.block_meta_channel())
+    stub = connection.get_stub("block_meta", block_meta_pb2_grpc.BlockMetaServiceStub)
     stub.CreateBlockTable(block_meta_pb2.CreateBlockTableRequest(
         table_id=table_id, type=type, chain_id=chain_id))
 
 
 def save_block_table(table_id: str, columns: list = None, indexes: list = None) -> None:
-    stub = block_meta_pb2_grpc.BlockMetaServiceStub(connection.block_meta_channel())
+    stub = connection.get_stub("block_meta", block_meta_pb2_grpc.BlockMetaServiceStub)
     pb_cols = [
         block_meta_pb2.BlockColumn(
             table_id=c.get("table_id", table_id),
@@ -155,12 +155,12 @@ def save_block_table(table_id: str, columns: list = None, indexes: list = None) 
 
 
 def drop_block_table(table_id: str) -> None:
-    stub = block_meta_pb2_grpc.BlockMetaServiceStub(connection.block_meta_channel())
+    stub = connection.get_stub("block_meta", block_meta_pb2_grpc.BlockMetaServiceStub)
     stub.DropBlockTable(block_meta_pb2.DropBlockTableRequest(table_id=table_id))
 
 
 def list_block_tables(regex: str = ".*", type: str = "") -> list:
-    stub = block_meta_pb2_grpc.BlockMetaServiceStub(connection.block_meta_channel())
+    stub = connection.get_stub("block_meta", block_meta_pb2_grpc.BlockMetaServiceStub)
     resp = stub.ListBlockTables(block_meta_pb2.ListBlockTablesRequest(regex=regex, type=type))
     return [_block_table_to_dict(t) for t in resp.tables]
 
@@ -190,28 +190,28 @@ def _time_metadata_to_dict(m) -> dict:
 
 
 def get_time_table(table_id: str) -> dict:
-    stub = time_meta_pb2_grpc.TimeMetaServiceStub(connection.time_meta_channel())
+    stub = connection.get_stub("time_meta", time_meta_pb2_grpc.TimeMetaServiceStub)
     resp = stub.GetTimeTable(time_meta_pb2.GetTimeTableRequest(table_id=table_id))
     return _time_metadata_to_dict(resp.time_table_metadata)
 
 
 def create_time_table(table_id: str) -> None:
-    stub = time_meta_pb2_grpc.TimeMetaServiceStub(connection.time_meta_channel())
+    stub = connection.get_stub("time_meta", time_meta_pb2_grpc.TimeMetaServiceStub)
     stub.CreateTimeTable(time_meta_pb2.CreateTimeTableRequest(table_id=table_id))
 
 
 def save_time_table(table_id: str, id_type: str = "") -> None:
     """id_type: 业务主键的逻辑类型 (STRING / HASH / ADDRESS / TOKENID / TXID / BLOCKID / CHAINID)。"""
-    stub = time_meta_pb2_grpc.TimeMetaServiceStub(connection.time_meta_channel())
+    stub = connection.get_stub("time_meta", time_meta_pb2_grpc.TimeMetaServiceStub)
     stub.SaveTimeTable(time_meta_pb2.SaveTimeTableRequest(table_id=table_id, id_type=id_type))
 
 
 def drop_time_table(table_id: str) -> None:
-    stub = time_meta_pb2_grpc.TimeMetaServiceStub(connection.time_meta_channel())
+    stub = connection.get_stub("time_meta", time_meta_pb2_grpc.TimeMetaServiceStub)
     stub.DropTimeTable(time_meta_pb2.DropTimeTableRequest(table_id=table_id))
 
 
 def list_time_tables(regex: str = ".*") -> list:
-    stub = time_meta_pb2_grpc.TimeMetaServiceStub(connection.time_meta_channel())
+    stub = connection.get_stub("time_meta", time_meta_pb2_grpc.TimeMetaServiceStub)
     resp = stub.ListTimeTables(time_meta_pb2.ListTimeTablesRequest(regex=regex))
     return [_time_table_to_dict(t) for t in resp.tables]
