@@ -18,7 +18,10 @@ from blockdb._grpc_client.blockdb.events import L2Event, BlockData  # noqa: E402
 
 
 def subscribe_l2(tables, start_at=None):
-    stub = block_pb2_grpc.BlockSubscribeServiceStub(connection.block_subscribe_channel())
+    stub = connection.get_stub(
+        "block_subscribe",
+        block_pb2_grpc.BlockSubscribeServiceStub,
+    )
     req = block_pb2.BlockSubscribeRequest(table_ids=list(tables or []))
     if start_at is not None:
         req.start_timestamp = start_at

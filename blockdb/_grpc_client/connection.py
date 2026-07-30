@@ -7,6 +7,7 @@ proxy 按 gRPC 方法路径 /blockdb.v1.<Service>/<Method> 转发到对应后端
 """
 
 import os
+import threading
 import grpc
 
 # gRPC 默认 max_receive_message_length = 4MB，对 trace.eth 这种大表 SELECT *
@@ -24,6 +25,10 @@ _CHANNEL_OPTIONS = [
 # factory signature: (kind: str) -> channel-like
 # Pass None to restore the default gRPC behaviour.
 _channel_factory = None
+_cache_lock = threading.RLock()
+_channel_cache = {}
+_stub_cache = {}
+_CACHE_MISS = object()
 
 # Legacy direct endpoints (不再用于代码，proxy 会用到；留此备查 / 调试时手动指定 endpoint 参数):
 #   prod meta/time_meta/block_meta: blockdb-meta-627ca6a3ad9713e0.elb.ap-northeast-1.amazonaws.com:8080
@@ -63,7 +68,13 @@ def set_channel_factory(factory) -> None:
     Pass *None* to restore the built-in gRPC channel creation.
     """
     global _channel_factory
-    _channel_factory = factory
+    with _cache_lock:
+        _channel_factory = factory
+        # Stubs retain the channel they were constructed with. Invalidate
+        # both layers atomically whenever routing changes so tests/reconnect
+        # hooks never keep calling an old factory.
+        _stub_cache.clear()
+        _channel_cache.clear()
 
 
 def _proxy_target() -> str:
@@ -78,12 +89,42 @@ def _proxy_target() -> str:
 
 
 def _channel(kind: str):
-    if _channel_factory is not None:
-        _log_route(kind, "<factory>", "factory")
-        return _channel_factory(kind)
-    target = _proxy_target()
-    _log_route(kind, target, "proxy(UDS)")
-    return grpc.insecure_channel(target, options=_CHANNEL_OPTIONS)
+    channel = _channel_cache.get(kind, _CACHE_MISS)
+    if channel is not _CACHE_MISS:
+        return channel
+    with _cache_lock:
+        channel = _channel_cache.get(kind, _CACHE_MISS)
+        if channel is not _CACHE_MISS:
+            return channel
+        if _channel_factory is not None:
+            _log_route(kind, "<factory>", "factory")
+            channel = _channel_factory(kind)
+        else:
+            target = _proxy_target()
+            _log_route(kind, target, "proxy(UDS)")
+            channel = grpc.insecure_channel(target, options=_CHANNEL_OPTIONS)
+        _channel_cache[kind] = channel
+        return channel
+
+
+def get_stub(kind: str, stub_type):
+    """Return one service stub per (channel kind, generated stub type).
+
+    Generated stubs are immutable collections of MultiCallables. Reusing
+    them avoids rebuilding those callables for every SDK request. A
+    set_channel_factory() call atomically invalidates this cache together
+    with the underlying channel cache.
+    """
+    key = (kind, stub_type)
+    stub = _stub_cache.get(key, _CACHE_MISS)
+    if stub is not _CACHE_MISS:
+        return stub
+    with _cache_lock:
+        stub = _stub_cache.get(key, _CACHE_MISS)
+        if stub is _CACHE_MISS:
+            stub = stub_type(_channel(kind))
+            _stub_cache[key] = stub
+        return stub
 
 
 def table_read_channel():
