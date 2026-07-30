@@ -1,10 +1,8 @@
-import os
 import threading
 import time
 import unittest
-from unittest import mock
 
-from blockdb._grpc_client import connection, mode
+from blockdb._grpc_client import connection
 
 
 class ConnectionCacheTest(unittest.TestCase):
@@ -83,27 +81,27 @@ class ConnectionCacheTest(unittest.TestCase):
         self.assertEqual(constructor_calls, 1)
         self.assertEqual(len({id(stub) for stub in results}), 1)
 
+    def test_invalidated_channels_are_closed(self) -> None:
+        class Channel:
+            def __init__(self):
+                self.closed = False
 
-class ModeCacheTest(unittest.TestCase):
-    def tearDown(self) -> None:
-        mode.set_mock(None)
+            def close(self):
+                self.closed = True
 
-    def test_environment_mode_is_cached_until_reset(self) -> None:
-        mode.set_mock(None)
-        with mock.patch.dict(os.environ, {"BLOCKDB_CLIENT_MODE": "mock"}):
-            self.assertTrue(mode.is_mock())
+        first = Channel()
+        connection.set_channel_factory(lambda _kind: first)
+        self.assertIs(connection.block_read_channel(), first)
 
-        with mock.patch.dict(os.environ, {"BLOCKDB_CLIENT_MODE": "real"}):
-            self.assertTrue(mode.is_mock())
-            mode.set_mock(None)
-            self.assertFalse(mode.is_mock())
+        connection.set_channel_factory(None)
+        self.assertTrue(first.closed, "旧 channel 应在缓存失效时关闭，别留给 GC")
 
-    def test_runtime_override_wins(self) -> None:
-        with mock.patch.dict(os.environ, {"BLOCKDB_CLIENT_MODE": "mock"}):
-            mode.set_mock(False)
-            self.assertFalse(mode.is_mock())
-            mode.set_mock(True)
-            self.assertTrue(mode.is_mock())
+    def test_channel_without_close_is_tolerated(self) -> None:
+        # factory 返回的 channel-like 不强制实现 close()（如测试替身、
+        # BridgeChannel 的早期版本），失效时不能因此抛异常。
+        connection.set_channel_factory(lambda _kind: object())
+        connection.block_read_channel()
+        connection.set_channel_factory(None)  # 不应 raise
 
 
 if __name__ == "__main__":

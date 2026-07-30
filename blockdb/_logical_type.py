@@ -75,7 +75,6 @@ _SQL_ALIASES = {
 }
 
 _PARAMS_RE = re.compile(r"\s*\(.*\)\s*$")  # 剥掉 "varchar(255)" / "timestamp(3)" 的参数
-_LOGICAL_TYPE_CACHE_MAX_SIZE = 256
 
 
 def _normalize(logical_type: str) -> "LogicalType | None":
@@ -152,7 +151,7 @@ _RESTORERS = {
 }
 
 
-@functools.lru_cache(maxsize=_LOGICAL_TYPE_CACHE_MAX_SIZE)
+@functools.lru_cache(maxsize=None)
 def _resolve_cached(logical_type: str):
     return _RESTORERS.get(_normalize(logical_type), _restore_identity)
 

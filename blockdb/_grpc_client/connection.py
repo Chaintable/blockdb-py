@@ -59,11 +59,18 @@ def _log_route(kind: str, target: str, via: str) -> None:
 def set_channel_factory(factory) -> None:
     """Install (or remove) a custom channel factory.
 
-    When installed, every call to ``table_read_channel()``,
-    ``table_write_channel()``, etc. returns ``factory(kind)`` instead of a
-    real ``grpc.insecure_channel``.  The returned object only needs to expose
-    the gRPC channel interface methods actually used by the stubs
-    (``unary_unary``, ``unary_stream``, …).
+    When installed, ``get_stub()`` (and the ``*_channel()`` helpers) build on
+    ``factory(kind)`` instead of a real ``grpc.insecure_channel``.  The
+    returned object only needs to expose the gRPC channel interface methods
+    actually used by the stubs (``unary_unary``, ``unary_stream``, …).
+
+    Because channels and stubs are cached per kind, *factory* must be cheap
+    and non-blocking: it runs while the cache lock is held, so a factory that
+    performs I/O or re-enters blockdb would serialise every first-time
+    channel lookup.  Resolve per-request state lazily inside the returned
+    channel (see blockx_executor's BridgeChannel provider_getter) rather than
+    capturing it at construction time — one channel is reused for the whole
+    process.
 
     Pass *None* to restore the built-in gRPC channel creation.
     """
@@ -74,7 +81,19 @@ def set_channel_factory(factory) -> None:
         # both layers atomically whenever routing changes so tests/reconnect
         # hooks never keep calling an old factory.
         _stub_cache.clear()
+        stale = list(_channel_cache.values())
         _channel_cache.clear()
+    # Release real gRPC channels (and their fds) instead of leaving them to
+    # the GC.  Done outside the lock, and best-effort: factory-provided
+    # channels are not required to implement close().
+    for channel in stale:
+        closer = getattr(channel, "close", None)
+        if closer is None:
+            continue
+        try:
+            closer()
+        except Exception:  # noqa: BLE001 - teardown must not mask caller errors
+            pass
 
 
 def _proxy_target() -> str:
