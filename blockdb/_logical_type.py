@@ -89,9 +89,16 @@ def _normalize(logical_type: str) -> "LogicalType | None":
         return LogicalType(upper)
     except ValueError:
         pass
-    # 剥参数后按 SQL 别名查（小写）
-    base = _PARAMS_RE.sub("", s).lower()
-    return _SQL_ALIASES.get(base)
+    base = _PARAMS_RE.sub("", s)
+    # 剥参数后先再试一次枚举名：LIST(STRING) / DICT(STRING,INT) 这类带参数的
+    # 复合类型服务端会原样下发，而 _SQL_ALIASES 里只有 SQL 原生类型（没有
+    # list / dict），只查别名表会漏掉、退回 identity 导致 JSON 不被解析。
+    try:
+        return LogicalType(base.upper())
+    except ValueError:
+        pass
+    # 再按 SQL 别名查（小写）
+    return _SQL_ALIASES.get(base.lower())
 
 
 # ---------- 逐类型转换函数（raw = proto Value oneof 解包出的 str/int/float/bool/bytes） ----------
