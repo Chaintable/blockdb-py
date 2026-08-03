@@ -21,6 +21,7 @@ import datetime as _dt
 import errno
 import json
 import os
+import stat
 import threading
 
 _ENV_FIFO_PATH = "TABLE_WRITE_FIFO_PATH"
@@ -52,7 +53,6 @@ def _fifo_path() -> str:
         raise RuntimeError(
             f"{_ENV_FIFO_PATH}={path} 指向的路径不存在；FIFO 应由外部系统创建"
         )
-    import stat
     mode = os.stat(path).st_mode
     if not stat.S_ISFIFO(mode):
         raise RuntimeError(

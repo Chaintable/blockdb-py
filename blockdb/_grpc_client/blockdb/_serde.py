@@ -9,6 +9,8 @@ import blockdb._grpc_client as grpc_client  # noqa: F401  # 保证 pb2 path 注�
 
 import common_pb2  # noqa: E402
 
+from blockdb._logical_type import resolve_restorer
+
 
 def py_to_value(v):
     """Python 值 → common_pb2.Value（按类型分发到 oneof）。
@@ -55,7 +57,6 @@ def resultset_to_rows(rs) -> list:
     restore 函数按列 resolve 一次、行循环内直接调用——logical_type 是列级属性，
     逐 cell 重复 normalize（enum 构造 + 正则）在大扫描里会成为 CPU 热点。
     """
-    from blockdb._logical_type import resolve_restorer
     col_meta = [(c.name, resolve_restorer(c.logical_type)) for c in rs.columns]
     n_cols = len(col_meta)
     out = []
