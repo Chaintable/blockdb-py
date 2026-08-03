@@ -5,11 +5,9 @@ ResultSet deserialization uses LogicalType to restore the correct Python type pe
 
 import json as _json
 
+import blockdb._grpc_client as grpc_client  # noqa: F401  # 保证 pb2 path 注入
 
-def _import_pb2():
-    import blockdb._grpc_client as grpc_client  # noqa: F401  # 保证 pb2 path 注入
-    import common_pb2
-    return common_pb2
+import common_pb2  # noqa: E402
 
 
 def py_to_value(v):
@@ -23,8 +21,7 @@ def py_to_value(v):
     字符串后落到 string_value，与读路径 restore_value 的 json.loads 对称
     （写进去是 list/dict，读回来还是 list/dict）。
     """
-    pb = _import_pb2()
-    val = pb.Value()
+    val = common_pb2.Value()
     if v is None:
         return val  # 无 oneof 被设置 = null
     if isinstance(v, bool):
@@ -76,13 +73,12 @@ def resultset_to_rows(rs) -> list:
 
 def _cond_mode(mode):
     """'if_smaller'/'if_larger'（或 smaller/larger）→ common_pb2.ConditionalUpdateMode."""
-    pb = _import_pb2()
     m = str(mode).lower().lstrip("_")
     table = {
-        "if_smaller": pb.ConditionalUpdateMode.UPDATE_IF_SMALLER,
-        "smaller":    pb.ConditionalUpdateMode.UPDATE_IF_SMALLER,
-        "if_larger":  pb.ConditionalUpdateMode.UPDATE_IF_LARGER,
-        "larger":     pb.ConditionalUpdateMode.UPDATE_IF_LARGER,
+        "if_smaller": common_pb2.ConditionalUpdateMode.UPDATE_IF_SMALLER,
+        "smaller":    common_pb2.ConditionalUpdateMode.UPDATE_IF_SMALLER,
+        "if_larger":  common_pb2.ConditionalUpdateMode.UPDATE_IF_LARGER,
+        "larger":     common_pb2.ConditionalUpdateMode.UPDATE_IF_LARGER,
     }
     if m not in table:
         raise ValueError(
@@ -103,11 +99,10 @@ def build_upsert_condition(condition):
     """
     if condition is None:
         return None
-    pb = _import_pb2()
     cond_col, mode = condition
     if not cond_col or cond_col == "id":
         raise ValueError("upsert condition column 不能为空，且不能是主键 'id'")
-    cond = pb.UpsertCondition()
+    cond = common_pb2.UpsertCondition()
     cond.column = cond_col
     cond.mode = _cond_mode(mode)
     return cond
@@ -115,10 +110,9 @@ def build_upsert_condition(condition):
 
 def rows_to_writerows(rows: list) -> list:
     """list[dict] → list[common_pb2.WriteRow]."""
-    pb = _import_pb2()
     out = []
     for row in rows:
-        wr = pb.WriteRow()
+        wr = common_pb2.WriteRow()
         for k, v in row.items():
             wr.fields[k].CopyFrom(py_to_value(v))
         out.append(wr)
