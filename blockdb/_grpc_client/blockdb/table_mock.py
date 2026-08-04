@@ -5,6 +5,7 @@
 - L2: 把 block_id 当作 row_id_str，写入同一字典结构（Phase 3 再细分 state / event）
 """
 
+import re
 from dataclasses import dataclass
 
 _store: dict = {}   # table_id -> dict[row_id_str, row_dict]
@@ -55,7 +56,6 @@ def filter_rows(table_id: str, filters: str = "", order_by: str = "",
 
 def _table_id_from_sql(sql: str) -> str:
     """mock 实现：从 SQL 里抠 table_id（仅支持 `FROM \`name\`` 这种最常见形式）."""
-    import re
     m = re.search(r"FROM\s+`([^`]+)`", sql, re.IGNORECASE)
     if m:
         return m.group(1)
