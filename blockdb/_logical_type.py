@@ -158,9 +158,54 @@ _RESTORERS = {
 }
 
 
+# 每个 LogicalType 的值在 proto Value 的 oneof 里落在哪个字段。
+#
+# 读 ResultSet 时用来跳过逐 cell 的 WhichOneof：列类型已经预告了该读哪个字段，直接读就行
+# （见 _serde.resultset_to_rows）。只列「读出来就是最终 Python 类型、restore 是恒等」的那些：
+#   string_value → _restore_str 对 str 是恒等；int_value → _restore_int 对 int 是恒等；
+#   double_value / bool_value 同理。
+# LIST/DICT/OBJECT/JSON 要 json.loads，不是恒等，故意不列 —— 它们照旧走逐 cell 的通路。
+_ONEOF_FIELDS = {
+    LogicalType.STRING: "string_value",
+    LogicalType.HASH: "string_value",
+    LogicalType.ADDRESS: "string_value",
+    LogicalType.TOKENID: "string_value",
+    LogicalType.TXID: "string_value",
+    LogicalType.BLOCKID: "string_value",
+    LogicalType.CHAINID: "string_value",
+    LogicalType.TEXT: "string_value",
+    LogicalType.UINT256: "string_value",
+    LogicalType.DATASET: "string_value",
+    LogicalType.LOGO: "string_value",
+    LogicalType.DATE: "string_value",
+    LogicalType.TIMESTAMP: "string_value",
+    LogicalType.BLOCKHEIGHT: "int_value",
+    LogicalType.INT: "int_value",
+    LogicalType.FLOAT: "double_value",
+    LogicalType.BOOLEAN: "bool_value",
+}
+
+
 @functools.lru_cache(maxsize=None)
 def _resolve_cached(logical_type: str):
     return _RESTORERS.get(_normalize(logical_type), _restore_identity)
+
+
+@functools.lru_cache(maxsize=None)
+def _resolve_field_cached(logical_type: str):
+    return _ONEOF_FIELDS.get(_normalize(logical_type))
+
+
+def resolve_oneof_field(logical_type):
+    """logical_type 字符串 → 该列的值预期落在 proto Value 的哪个 oneof 字段；没有快路径时 None。
+
+    返回非 None 只是「预期」，不是保证：服务端真塞进别的字段时，读预期字段会拿到该字段的
+    默认值（""/0/0.0/False，全是假值），调用方据此回退到 WhichOneof 即可，见
+    _serde.resultset_to_rows。
+    """
+    if not isinstance(logical_type, str):
+        return None
+    return _resolve_field_cached(logical_type)
 
 
 def resolve_restorer(logical_type):

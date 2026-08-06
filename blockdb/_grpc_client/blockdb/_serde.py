@@ -9,7 +9,7 @@ import blockdb._grpc_client as grpc_client  # noqa: F401  # 保证 pb2 path 注�
 
 import common_pb2  # noqa: E402
 
-from blockdb._logical_type import resolve_restorer
+from blockdb._logical_type import resolve_oneof_field, resolve_restorer
 
 
 def py_to_value(v):
@@ -54,20 +54,40 @@ def value_to_py(val):
 def resultset_to_rows(rs) -> list:
     """common_pb2.ResultSet → list[dict]，列名对齐 ColumnMeta.name，类型按 LogicalType 还原。
 
-    restore 函数按列 resolve 一次、行循环内直接调用——logical_type 是列级属性，
-    逐 cell 重复 normalize（enum 构造 + 正则）在大扫描里会成为 CPU 热点。
+    大扫描里这里是客户端 CPU 的大头（protobuf 解析本身是 C 干的，只占几个百分点，
+    其余全花在逐 cell 的 Python 上），所以按列把能预先算的都算掉：
+
+      1. restore 函数、预期 oneof 字段都按列 resolve 一次——logical_type 是列级属性，
+         逐 cell 重算 normalize（enum 构造 + 正则）纯属浪费；
+      2. 列类型已经预告了值落在哪个 oneof 字段（resolve_oneof_field），直接读该字段，
+         省掉每个 cell 一次 WhichOneof + 一次按名字 getattr。
+
+    第 2 条的正确性靠 proto3 的一条性质：oneof 里没被选中的字段读出来必然是默认值
+    （""/0/0.0/False），全是假值。所以读到**真值**就证明预期猜对了、可以直接用（这些
+    字段的 restore 对已经是目标类型的值是恒等）；读到**假值**说明落在 {null、真的 ""/0、
+    服务端塞了别的字段} 三者之一，此时才回到原来那条逐 cell 的通路去分辨。也就是说所有
+    拿不准的情况都还走老逻辑，快路径只吃「猜对且非空」这一种。
     """
-    col_meta = [(c.name, resolve_restorer(c.logical_type)) for c in rs.columns]
+    col_meta = [
+        (c.name, resolve_oneof_field(c.logical_type), resolve_restorer(c.logical_type))
+        for c in rs.columns
+    ]
     n_cols = len(col_meta)
     out = []
     for row in rs.rows:
         d = {}
         for i, cell in enumerate(row.values):
-            if i < n_cols:
-                name, restore = col_meta[i]
-                d[name] = restore(value_to_py(cell))
-            else:
+            if i >= n_cols:                  # 列数对不上：多出来的 cell 按位置兜底命名
                 d[f"col_{i}"] = value_to_py(cell)
+                continue
+            name, field, restore = col_meta[i]
+            if field is not None:
+                v = getattr(cell, field)
+                if v:                        # 猜对且非空 → 已是目标类型，restore 是恒等
+                    d[name] = v
+                    continue
+            kind = cell.WhichOneof("kind")   # 假值 / 没有快路径 → 老通路
+            d[name] = restore(getattr(cell, kind)) if kind is not None else None
         out.append(d)
     return out
 
@@ -109,12 +129,38 @@ def build_upsert_condition(condition):
     return cond
 
 
+def set_row_fields(wr, row) -> None:
+    """把 dict 写进 `wr.fields`（就地设 oneof，不建临时 Value）。
+
+    类型分发逐条对齐 py_to_value（含 bool 必须排在 int 前面——bool 是 int 的子类），
+    唯一的差别是直接设到 map 项上，省掉「新建一个 Value + CopyFrom 整个拷进去」这两步；
+    大批量写时这两步占了一半时间。序列化结果与 py_to_value + CopyFrom 逐字节相同。
+    """
+    fields = wr.fields
+    for k, v in row.items():
+        if v is None:
+            fields[k]  # 只取一次就会建出空 entry = null（没有 oneof 被设置）
+        elif isinstance(v, bool):
+            fields[k].bool_value = v
+        elif isinstance(v, int):
+            fields[k].int_value = v
+        elif isinstance(v, float):
+            fields[k].double_value = v
+        elif isinstance(v, str):
+            fields[k].string_value = v
+        elif isinstance(v, (bytes, bytearray)):
+            fields[k].bytes_value = bytes(v)
+        elif isinstance(v, (list, dict)):
+            fields[k].string_value = _json.dumps(v, ensure_ascii=False)
+        else:
+            raise TypeError(f"unsupported Value type: {type(v).__name__}")
+
+
 def rows_to_writerows(rows: list) -> list:
     """list[dict] → list[common_pb2.WriteRow]."""
     out = []
     for row in rows:
         wr = common_pb2.WriteRow()
-        for k, v in row.items():
-            wr.fields[k].CopyFrom(py_to_value(v))
+        set_row_fields(wr, row)
         out.append(wr)
     return out
