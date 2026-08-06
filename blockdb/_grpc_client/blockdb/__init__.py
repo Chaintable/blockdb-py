@@ -15,6 +15,7 @@ from blockdb._grpc_client.blockdb import _debug_log
 _real_table = None
 _real_sub = None
 _real_meta = None
+_real_batch = None
 
 
 def _table():
@@ -24,6 +25,16 @@ def _table():
     if _real_table is None:
         _real_table = _importlib.import_module("blockdb._grpc_client.blockdb.table")
     return _real_table
+
+
+def _batch():
+    """BatchWrite 的 mock 复用 table_mock（内存里当普通 bundle 写）。"""
+    global _real_batch
+    if _mode.is_mock():
+        return _mock_table
+    if _real_batch is None:
+        _real_batch = _importlib.import_module("blockdb._grpc_client.blockdb.batch")
+    return _real_batch
 
 
 def _sub():
@@ -107,6 +118,20 @@ def upsert_block_bundle(table_id, bundle, rows, sync=False):
     if _debug.is_debug():
         return _debug_log.log_upsert_block_bundle(table_id, bundle, rows)
     return _table().upsert_block_bundle(table_id, bundle, rows, sync)
+
+
+# ---------- L2 batch write（走 S3，见 batch.py） ----------
+
+def batch_upsert_block_bundle(table_id, bundle, rows):
+    if _debug.is_debug():
+        return _debug_log.log_batch_upsert_block_bundle(table_id, bundle, rows)
+    return _batch().batch_upsert_block_bundle(table_id, bundle, rows)
+
+
+def cancel_batch_write_job(table_id, job_id):
+    if _debug.is_debug():
+        return job_id  # debug 模式没真 job，取消是空操作
+    return _batch().cancel_write_job(table_id, job_id)
 
 
 # ---------- L2 time ----------

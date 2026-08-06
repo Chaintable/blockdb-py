@@ -6,7 +6,8 @@
 每次写入一条 JSON 行（结尾 `\\n`）：
     {"table_id":"tbl_abc","operation":"upsert_rows","rows_count":N,"rows_sample":[<前 10 条>]}
 
-operation ∈ {upsert_rows, upsert_block, upsert_block_bundle, upsert_time_rows, delete_rows}。
+operation ∈ {upsert_rows, upsert_block, upsert_block_bundle, batch_upsert_block_bundle,
+upsert_time_rows, delete_rows}。
 
 行为约定：
 - 首次写入前校验 TABLE_WRITE_FIFO_PATH：未设置 / 路径不存在 / 不是 FIFO → RuntimeError。
@@ -133,6 +134,16 @@ def log_upsert_block(table_id, rows):
 def log_upsert_block_bundle(table_id, bundle, rows):
     rows = list(rows or [])
     return _emit("upsert_block_bundle", {
+        "table_id": table_id,
+        "bundle": bundle,
+        "rows_count": len(rows),
+        "rows_sample": rows[:_PREVIEW_LIMIT],
+    })
+
+
+def log_batch_upsert_block_bundle(table_id, bundle, rows):
+    rows = list(rows or [])
+    return _emit("batch_upsert_block_bundle", {
         "table_id": table_id,
         "bundle": bundle,
         "rows_count": len(rows),
