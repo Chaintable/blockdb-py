@@ -387,6 +387,8 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 - `get_block_rows(block)`：取某高度整块所有行。
 - `upsert_block(block, rows)`：按区块**原子**写入。
 - `upsert_block_bundle(bundle, rows)`：按 `bundle`（`int64` 高度区间标识）**原子**写入一批行，不携带单个 `Block` 元信息。
+- `batch_upsert_block_bundle(bundle, rows)`：同样按 bundle 写，但行数据**不走 gRPC**——SDK 直传 S3（服务端签的 presigned url），再通知服务端异步导入，返回 `job_id`；行多到单个 gRPC 消息塞不下时用它。反悔用 `cancel_batch_write_job(job_id)`。前提是目标表已有服务端建好的 `<表名>._write` 表。
+- 两条路的**行格式要求一样**：每行自带 `block_height` + `block_id` + `block_timestamp`（服务端不按高度自动补，块元信息可从 `chain.block.<链>` 查），`HASH` / `TXID` 这类列必须是合法的 32 位 hex（服务端二进制存储，校验严格）。batch 那条路不满足会让 job 变 `failed`，且 `_write` 表里不记原因。
 - `Block` = `{id, height, timestamp}`，是 L2 对外数据单位。
 
 ### 事件订阅 —— "虚拟智能合约"范式

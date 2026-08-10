@@ -141,3 +141,15 @@ def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = Fal
             key = _k(row.get("row_id") or row.get("id") or len(bucket))
             bucket[key] = row
     return _next_job_id()
+
+
+# ---------- L2 batch write ----------
+
+def batch_upsert_block_bundle(table_id: str, bundle: int, rows) -> str:
+    """mock 不区分 S3 批量写和普通 bundle 写，落同一份内存存储。"""
+    return upsert_block_bundle(table_id, bundle, list(rows))
+
+
+def cancel_write_job(table_id: str, job_id: str) -> str:
+    """mock 的 job 是同步落库的，没有可取消的中间态；原样返回保持签名。"""
+    return job_id

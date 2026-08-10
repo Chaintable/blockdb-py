@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package blockdb.v1;
+
+option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
+
+// 与服务端 proto/blockdb/v1/batch.proto 同源，仅把 import 路径改成本仓库的扁平布局。
+import "common.proto";
+
+service BatchWriteService {
+  // 第 1 步：申请/初始化写入 Job（绑定元数据与策略）
+  rpc InitWriteJob(InitWriteJobRequest) returns (InitWriteJobResponse);
+
+  // 第 3 步：触发/提交写入 Job（附带上传的文件信息）
+  rpc CommitWriteJob(CommitWriteJobRequest) returns (CommitWriteJobResponse);
+
+  // 取消某个job的API
+  rpc CancelWriteJob(CancelWriteJobRequest) returns (CancelWriteJobResponse);
+}
+
+message BlockTableOverwriteStrategy {
+  int64 block_bundle = 1;
+}
+
+message NormalTableUpsertStrategy {
+  optional UpsertCondition condition = 1;
+  // Empty means that the worker infers the non-ID columns from the first row.
+  repeated string update_columns = 2;
+}
+
+message InitWriteJobRequest {
+  string table_id = 1;
+
+  // 绑定写入模式及其专属控制参数
+  oneof strategy {
+    BlockTableOverwriteStrategy block_overwrite = 2;
+    NormalTableUpsertStrategy normal_upsert = 3;
+  }
+}
+
+message InitWriteJobResponse {
+  string job_id = 1;        // 全局唯一的任务 ID
+  string data_url = 2;      // presign s3上传url
+}
+
+// ------------------- 第 3 步相关定义 -------------------
+
+message FileInfo {
+  int64 row_count = 1;  // 该文件的行数
+}
+
+message CommitWriteJobRequest {
+  string table_id = 1;
+  string job_id = 2;   // 第 1 步获取的 job_id
+
+  FileInfo file = 3;   // 单文件信息
+}
+
+message CommitWriteJobResponse {
+  string job_id = 1;
+}
+
+message CancelWriteJobRequest {
+    string table_id = 1;
+    string job_id = 2;
+}
+
+message CancelWriteJobResponse {
+    string job_id = 1;
+}
