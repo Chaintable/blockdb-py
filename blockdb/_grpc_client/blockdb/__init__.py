@@ -128,6 +128,12 @@ def batch_upsert_block_bundle(table_id, bundle, rows):
     return _batch().batch_upsert_block_bundle(table_id, bundle, rows)
 
 
+def batch_upsert_rows(table_id, rows, condition=None, update_columns=None):
+    if _debug.is_debug():
+        return _debug_log.log_batch_upsert_rows(table_id, rows)
+    return _batch().batch_upsert_rows(table_id, rows, condition, update_columns)
+
+
 def cancel_batch_write_job(table_id, job_id):
     if _debug.is_debug():
         return job_id  # debug 模式没真 job，取消是空操作
