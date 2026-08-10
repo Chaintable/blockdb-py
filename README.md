@@ -254,6 +254,40 @@ address_token_received.upsert_rows(
 )
 ```
 
+### 写入：行太多塞不进 gRPC —— batch write（走 S3）
+
+行数多到单个 gRPC 消息装不下时，改用 batch 版本：SDK 把行序列化成一个对象、用服务端签的
+presigned URL **直传 S3**，再通知服务端异步导入，返回 `job_id`。
+
+| 普通写 | batch 版 |
+|---|---|
+| `Table.upsert_rows(rows)` | `Table.batch_upsert_rows(rows, condition=None, update_columns=None)` |
+| `BlockTable.upsert_block_bundle(bundle, rows)` | `BlockTable.batch_upsert_block_bundle(bundle, rows)` |
+
+- **异步**：方法返回只代表「传完 + 提交了」，不代表数据已落库。状态查 `<表名>._write` 表
+  （`status` ∈ prepared / submitted / running / succeed / failed / cancelled / expired）；
+  普通表的 `_write` 还有 `error_message` 列。反悔用 `cancel_batch_write_job(job_id)`。
+- **前提**：目标表要有服务端建好的 `<表名>._write` 表（建表时一起建）。
+- **上传直连 S3**，不经 proxy，单个对象上限 5 GiB，超了自己拆多个 job。
+
+```python
+t = Table("demo.balances")
+
+# 最简：整行覆盖（服务端按第一行推断要更新的列）
+job_id = t.batch_upsert_rows(rows)
+
+# 只更新某几列 + 条件写：注意 rows 里也只能带这些列，多带一列 job 会 failed
+job_id = t.batch_upsert_rows(
+    [{"id": h, "amount": 50} for h in ids],
+    condition=("amount", "if_larger"),
+    update_columns=["amount"],
+)
+```
+
+> ⚠️ 两个容易踩的坑：
+> - **`HASH` / `TXID` 这类列必须是合法的 32 位 hex**（服务端二进制存储，校验严格）；也因为存的是二进制，`WHERE id IN ('<hex>')` 这种字符串比较查不出来。
+> - **区块表**（`batch_upsert_block_bundle`）每行还要自带 `block_id` + `block_timestamp`，服务端不按 `block_height` 补。
+
 ### 查询：`scan` vs `scan_iter`
 
 | 方法 | 行为 | 内存 | 选什么 |
@@ -298,7 +332,7 @@ rows = [events.get_row(i) for i in ids]
 
 开发调试时，最怕的是脏数据被误写到表里。`debug` 模式给所有**写入操作**加一道开关：
 
-> **开启后，5 类写入函数（`upsert_rows` / `upsert_block` / `upsert_block_bundle` / `upsert_time_rows` / `delete_rows`）不会真正落库**，
+> **开启后，5 类写入函数（`upsert_rows` / `batch_upsert_rows` / `upsert_block` / `upsert_block_bundle` / `batch_upsert_block_bundle` / `upsert_time_rows` / `delete_rows`）不会真正落库**，
 > 而是把这次写入的"会写什么"序列化成一行 JSON，转发给日志系统展示（日志系统开发中）。
 >
 > 读操作完全不受影响，照常走真实 RPC。
@@ -388,7 +422,7 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 - `upsert_block(block, rows)`：按区块**原子**写入。
 - `upsert_block_bundle(bundle, rows)`：按 `bundle`（`int64` 高度区间标识）**原子**写入一批行，不携带单个 `Block` 元信息。
 - `batch_upsert_block_bundle(bundle, rows)`：同样按 bundle 写，但行数据**不走 gRPC**——SDK 直传 S3（服务端签的 presigned url），再通知服务端异步导入，返回 `job_id`；行多到单个 gRPC 消息塞不下时用它。反悔用 `cancel_batch_write_job(job_id)`。前提是目标表已有服务端建好的 `<表名>._write` 表。
-- 两条路的**行格式要求一样**：每行自带 `block_height` + `block_id` + `block_timestamp`（服务端不按高度自动补，块元信息可从 `chain.block.<链>` 查），`HASH` / `TXID` 这类列必须是合法的 32 位 hex（服务端二进制存储，校验严格）。batch 那条路不满足会让 job 变 `failed`，且 `_write` 表里不记原因。
+- 两条路的**行格式要求一样**（详见「写入：行太多塞不进 gRPC」一节）：每行自带 `block_height` + `block_id` + `block_timestamp`（服务端不按高度自动补，块元信息可从 `chain.block.<链>` 查），`HASH` / `TXID` 这类列必须是合法的 32 位 hex（服务端二进制存储，校验严格）。batch 那条路不满足会让 job 变 `failed`，且 `_write` 表里不记原因。
 - `Block` = `{id, height, timestamp}`，是 L2 对外数据单位。
 
 ### 事件订阅 —— "虚拟智能合约"范式

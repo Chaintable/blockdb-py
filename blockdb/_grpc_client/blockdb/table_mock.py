@@ -150,6 +150,11 @@ def batch_upsert_block_bundle(table_id: str, bundle: int, rows) -> str:
     return upsert_block_bundle(table_id, bundle, list(rows))
 
 
+def batch_upsert_rows(table_id: str, rows, condition=None, update_columns=None) -> str:
+    """同上：mock 里 L1 的 S3 批量写就是普通 upsert。"""
+    return upsert_rows(table_id, list(rows), condition=condition)
+
+
 def cancel_write_job(table_id: str, job_id: str) -> str:
     """mock 的 job 是同步落库的，没有可取消的中间态；原样返回保持签名。"""
     return job_id

@@ -101,21 +101,23 @@ def upload(data_url: str, payload: bytes) -> None:
 
 # ---------- 三个 RPC ----------
 
-def init_write_job(table_id: str, bundle=None, condition=None):
+def init_write_job(table_id: str, bundle=None, condition=None, update_columns=None):
     """建 job，返回 (job_id, data_url)。
 
     bundle 非 None 走 block 表覆盖写策略（block_overwrite）；否则走普通表 upsert
-    策略（normal_upsert，condition 同 upsert_rows 的 (列名, 'if_smaller'|'if_larger')）。
+    策略（normal_upsert，condition 同 upsert_rows 的 (列名, 'if_smaller'|'if_larger')，
+    update_columns 见 batch_upsert_rows）。
     """
     req = batch_pb2.InitWriteJobRequest(table_id=table_id)
     if bundle is not None:
         req.block_overwrite.block_bundle = bundle
     else:
+        req.normal_upsert.SetInParent()  # 没 condition / update_columns 也要把 oneof 选中
         cond = _serde.build_upsert_condition(condition)
-        if cond is None:
-            req.normal_upsert.SetInParent()  # 空策略也要把 oneof 选中
-        else:
+        if cond is not None:
             req.normal_upsert.condition.CopyFrom(cond)
+        if update_columns:
+            req.normal_upsert.update_columns.extend(update_columns)
     resp = _stub().InitWriteJob(req)
     return resp.job_id, resp.data_url
 
@@ -146,5 +148,19 @@ def batch_upsert_block_bundle(table_id: str, bundle: int, rows) -> str:
     """
     payload, row_count = encode_rows(rows)
     job_id, data_url = init_write_job(table_id, bundle=bundle)
+    upload(data_url, payload)
+    return commit_write_job(table_id, job_id, row_count)
+
+
+def batch_upsert_rows(table_id: str, rows, condition=None, update_columns=None) -> str:
+    """普通表（L1）的大批量 upsert，同样是 init → 上传 → commit，返回 job_id。
+
+    update_columns 留空时服务端按第一行推断要更新的非 id 列；给了就只更新这些列，
+    此时 rows 里也不能出现这些列之外的列（多带一列 job 会 failed）。condition 的列
+    必须在 update_columns 里（这条是 InitWriteJob 就校验，直接报 InvalidArgument）。
+    """
+    payload, row_count = encode_rows(rows)
+    job_id, data_url = init_write_job(
+        table_id, condition=condition, update_columns=update_columns)
     upload(data_url, payload)
     return commit_write_job(table_id, job_id, row_count)
