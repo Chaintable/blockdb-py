@@ -21,6 +21,14 @@
      - `new_con ≤ old_con`（无变化或回滚）：只更新内存，不触发判定。
      - `new_con > old_con`（推进）：算 diff 区间 `(old_con, new_con]`，
        把区间内**所有 trigger 表标记过 ready 的高度**送到判定；更新内存。
+- 同一张表**两栖**（既在 `loose_align` 又在 `strict_align`）：上面两条**都**执行，
+  顺序是先 trigger（记 ready / 存 block）再 depends（刷水位 + 补判 diff 区间），
+  这样 diff 区间扫候选时能看到刚标上的那个高度。缺哪一条都不对：只当 trigger，
+  这张表的共识水位永远停在 0、Check B 恒假 → 一条都放不出来；只当 depends，
+  则没人产生候选高度、也没有 block 可 yield。
+
+`loose_align` 至少要有一张表（候选高度、Check A、yield 的 block 全靠它），
+空的话直接报错，不静默空转。
 
 **对齐判定（Join）**
 对每个待测高度 H：
@@ -54,6 +62,10 @@ class Aligned:
         self.sub = sub
         self._loose = [_name_of(t) for t in (loose_align or [])]
         self._strict = [_name_of(t) for t in (strict_align or [])]
+        if not self._loose:
+            raise ValueError(
+                "Aligned 需要至少一张 loose_align（trigger）表：候选高度、Check A 的逐点"
+                "条件、yield 出去的 block 都来自它。只给 strict_align 会永远不出数据。")
         self._trigger_ready: dict = {t: set() for t in self._loose}
         self._trigger_blocks: dict = {t: {} for t in self._loose}
         self._con_height: dict = {t: 0 for t in self._strict}
@@ -64,12 +76,15 @@ class Aligned:
             yield from self._process(tid, block)
 
     def _process(self, tid: str, block):
+        # 两栖表（同时在 loose 和 strict 里）两支都要走 —— 所以是两个独立 if，不是 if/elif。
+        # 顺序固定：先 loose 标 ready，再 strict 刷水位，这样下面 diff 区间扫候选时能看到
+        # 刚标上的这个高度；反过来会漏判一次，得等下一个事件才补上。
         if tid in self._loose:
             h = block.height
             self._trigger_ready[tid].add(h)
             self._trigger_blocks[tid][h] = block
             yield from self._judge([h])
-        elif tid in self._strict:
+        if tid in self._strict:
             new_con = _query_consensus_height(tid)
             old_con = self._con_height.get(tid, 0)
             self._con_height[tid] = new_con
@@ -77,9 +92,9 @@ class Aligned:
                 # diff 区间 (old_con, new_con]，只测该区间内 trigger 标过 ready 的高度
                 candidates = set()
                 for t in self._loose:
-                    for h in self._trigger_ready[t]:
-                        if old_con < h <= new_con:
-                            candidates.add(h)
+                    for ready_h in self._trigger_ready[t]:   # 别用 h：两栖表时上面刚用过
+                        if old_con < ready_h <= new_con:
+                            candidates.add(ready_h)
                 yield from self._judge(sorted(candidates))
         # 未声明的表：忽略
 
