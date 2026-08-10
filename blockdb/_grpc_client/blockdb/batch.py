@@ -9,8 +9,12 @@
 与 upsert_block_bundle 的区别：那条路是行数据经 gRPC 进服务端，受 proxy/gRPC 消息大小
 限制；这条路数据走 S3，gRPC 上只过元信息，适合一次写很多行。
 
-服务端限制（现阶段）：只支持 L2 表（event/state/time），且目标表必须已有配套的
-`<table>._write` job 表（由服务端 backfill 创建），否则 InitWriteJob 报 NOT_FOUND。
+服务端限制（现阶段）：目标表必须已有配套的 `<table>._write` job 表（建表时一起建），
+否则 InitWriteJob 报 NOT_FOUND。
+
+行格式要求（2026-08-10 实测，不满足则 job 变 failed，且 `_write` 表里不记原因）：
+- 每行自带 `block_height` + `block_id` + `block_timestamp`，服务端不按高度自动补；
+- HASH / TXID 这类列要合法的 32 位 hex（服务端二进制存储，校验 got/want 长度）。
 """
 
 import urllib.error
