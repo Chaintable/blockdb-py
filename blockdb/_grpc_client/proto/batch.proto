@@ -24,6 +24,8 @@ message BlockTableOverwriteStrategy {
 
 message NormalTableUpsertStrategy {
   optional UpsertCondition condition = 1;
+  // Empty means that the worker infers the non-ID columns from the first row.
+  repeated string update_columns = 2;
 }
 
 message InitWriteJobRequest {
