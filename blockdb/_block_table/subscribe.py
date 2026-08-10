@@ -26,7 +26,16 @@ class Subscribe:
         self.start_at = start_at
 
     def _table_ids(self):
-        return [getattr(t, "name", t) for t in self.tables]
+        # 去重（保序）：两栖表既是 Aligned 的 trigger 又是 depends，调用方常写成
+        # `loose + strict` 直接传进来，同一张表会出现两次，订两遍只会白收一份重复事件。
+        seen = set()
+        ids = []
+        for t in self.tables:
+            name = getattr(t, "name", t)
+            if name not in seen:
+                seen.add(name)
+                ids.append(name)
+        return ids
 
     def listen(self):
         start = self.start_at
