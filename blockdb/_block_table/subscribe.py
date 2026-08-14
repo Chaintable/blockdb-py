@@ -14,16 +14,52 @@
 
 设计：yield `(table_id, block)` 而非裸 `Block`，因为多表场景需要 table_id
 做对齐判断；`created_at` 作为重连游标是 Subscribe 内部状态，不对外 yield。
+
+**listen() 是长驻的，只有 close()（或消费方关掉生成器）才会结束。** 流断了就重连：
+服务端把流正常收尾（空闲超时、重启、rebalance 都会）和报错断开一样，都只是"这一条
+连接没了"，不代表"没有更多事件了"——早先版本把前者当成正常收尾直接 return，上游一停
+写，整条实时管道就跟着退出，上游恢复也没人再订阅。
+
+⚠ 重连后能不能拿到断流期间的事件，取决于服务端对 start_timestamp 的回放支持
+（prod 实测：回放窗口很短，基本只能听新块）。所以**断流期间的块要当成会漏**，
+靠调用方按高度补洞（见 blockx Pipeline.update 的 catch-up），别指望这里补齐。
 """
+
+import threading
+import time
 
 from blockdb._grpc_client import blockdb as _client
 from blockdb._block_table.block import Block
+
+RECONNECT_MIN_S = 1          # 首次重连前等多久
+RECONNECT_MAX_S = 30         # 退避上限：一直连不上时最多这么久试一次
+RECONNECT_LOG_INTERVAL_S = 60   # 重连日志最多这么密（服务端频繁收流时别刷屏）
 
 
 class Subscribe:
     def __init__(self, tables=None, start_at=None):
         self.tables = tables or []
         self.start_at = start_at
+        self._call = None       # 当前底层 gRPC call，close() 靠它叫停阻塞中的 recv
+        self._stop = threading.Event()   # 置位 = 别再重连了（顺带把退避里的等待叫醒）
+
+    def close(self):
+        """叫停 listen()：取消当前订阅流，正卡在等事件的迭代随即结束。
+
+        可以从**别的线程**调用（gRPC 允许跨线程 cancel）——这正是它存在的意义：
+        消费方主线程被 `for ... in listen()` 阻塞时，没有别的办法关掉订阅。
+        """
+        self._stop.set()
+        self._cancel_call()
+
+    def _cancel_call(self):
+        """只取消当前这条流，不影响"还要不要继续订"（listen() 收摊时用）。"""
+        call, self._call = self._call, None
+        if call is not None:
+            try:
+                call.cancel()
+            except Exception:   # 已经断了/已取消，无所谓
+                pass
 
     def _table_ids(self):
         # 去重（保序）：两栖表既是 Aligned 的 trigger 又是 depends，调用方常写成
@@ -38,14 +74,48 @@ class Subscribe:
         return ids
 
     def listen(self):
+        """长驻 yield `(table_id, Block)`；流断了就退避重连，直到 close()。"""
         start = self.start_at
         table_ids = self._table_ids()
-        while True:
-            try:
-                for ev in _client.subscribe_l2(table_ids, start):
-                    if ev.created_at:
-                        start = ev.created_at
-                    yield ev.table_id, Block.from_block_data(ev.block)
-                return
-            except Exception:
-                continue
+        wait = RECONNECT_MIN_S
+        last_log = 0.0
+        muted = 0        # 上次打印之后又悄悄重连了几次（服务端每来一条就收流时会很密）
+        try:
+            while not self._stop.is_set():
+                try:
+                    for ev in _client.subscribe_l2(table_ids, start,
+                                                   self._remember_call):
+                        if ev.created_at:
+                            start = ev.created_at   # 重连游标：从最后一条事件之后续
+                        wait = RECONNECT_MIN_S      # 收到事件 = 这条连接是好的，退避归零
+                        yield ev.table_id, Block.from_block_data(ev.block)
+                    why = "服务端正常结束了订阅流"
+                except Exception as e:   # noqa: BLE001 —— 任何异常都只是"这条连接没了"
+                    if self._stop.is_set():
+                        break            # 是我们自己 cancel 的，不是故障
+                    why = f"订阅流中断（{type(e).__name__}: {e}）"
+                if self._stop.is_set():
+                    break
+                # 打出来：以前这里是静默 continue，连不上时表现为"卡住不动"，没法排查。
+                # 但也别刷屏——最多每 RECONNECT_LOG_INTERVAL_S 打一行，中间的记个数。
+                now = time.monotonic()
+                if now - last_log >= RECONNECT_LOG_INTERVAL_S:
+                    more = f"（这之前还重连了 {muted} 次）" if muted else ""
+                    print(f"[subscribe] {why} → {wait}s 后重连{more}"
+                          f"（{len(table_ids)} 张表，从上一条事件的游标续；"
+                          f"断流期间的块要靠补洞找回）", flush=True)
+                    last_log, muted = now, 0
+                else:
+                    muted += 1
+                if self._stop.wait(wait):   # 等退避；close() 会立刻把它叫醒
+                    break
+                wait = min(wait * 2, RECONNECT_MAX_S)
+        finally:
+            # 消费方 break/close 生成器时，别把底层流漏在那。只取消流、不置 _stop，
+            # 这样同一个 Subscribe 还能再 listen() 一次（close() 过的除外）。
+            self._cancel_call()
+
+    def _remember_call(self, call):
+        self._call = call
+        if self._stop.is_set():   # close() 和新建流撞上了：补一刀，别留下没人管的流
+            self._cancel_call()

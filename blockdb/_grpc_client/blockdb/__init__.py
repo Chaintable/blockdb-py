@@ -154,8 +154,8 @@ def upsert_time_rows(table_id, time_at, rows, sync=False):
 
 # ---------- Subscribe ----------
 
-def subscribe_l2(tables, start_at=None):
-    return _sub().subscribe_l2(tables, start_at)
+def subscribe_l2(tables, start_at=None, on_call=None):
+    return _sub().subscribe_l2(tables, start_at, on_call)
 
 
 # ---------- Meta ----------

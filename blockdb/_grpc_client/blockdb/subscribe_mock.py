@@ -30,9 +30,19 @@ def push_l2(event: L2Event):
     _l2_queue.append(event)
 
 
-def _filter_and_yield(queue, tables):
+class _MockCall:
+    """假 call 对象，只实现 cancel()——和真流一样支持"别的线程叫停"。"""
+
+    def __init__(self):
+        self.cancelled = False
+
+    def cancel(self):
+        self.cancelled = True
+
+
+def _filter_and_yield(queue, tables, call):
     want = set(tables) if tables else None
-    while True:
+    while not call.cancelled:
         if queue:
             ev = queue.popleft()
             if want is None or ev.table_id in want:
@@ -43,8 +53,11 @@ def _filter_and_yield(queue, tables):
         time.sleep(_poll_interval)
 
 
-def subscribe_l2(tables, start_at=None):
-    yield from _filter_and_yield(_l2_queue, tables)
+def subscribe_l2(tables, start_at=None, on_call=None):
+    call = _MockCall()
+    if on_call is not None:
+        on_call(call)
+    yield from _filter_and_yield(_l2_queue, tables, call)
 
 
 __all__ = [

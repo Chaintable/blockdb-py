@@ -165,7 +165,9 @@ for block in aligned.listen():
 
 **最佳实践提示**
 
-- `Subscribe` 内部有重连机制：异常会自动用最新游标重连，正常 stream 结束才退出。**直接 `for ... in aligned.listen():` 即可**，不需要自己写 try/except 重试。
+- `Subscribe` 内部有重连机制：**不管是报错断开还是服务端把 stream 正常收尾**（空闲超时 / 重启 / rebalance 都会），都会退避重连并带上最新游标；`listen()` 是长驻的，只有你 `close()` 或关掉生成器才结束。**直接 `for ... in aligned.listen():` 即可**，不需要自己写 try/except 重试。
+  - 要从别的线程叫停（比如主线程正卡在等事件、想切去补历史），调 `sub.close()`。
+  - ⚠ 断流期间的块**会漏**（重连后能不能回放取决于服务端，prod 基本只能听新块）。要求不漏块的话，消费侧得自己按高度补洞（blockx `Pipeline.update` 就是这么做的）。
 - 不需要多表对齐？只订阅一张表就好：
   ```python
   for table_id, block in Subscribe(tables=[trace]).listen():
