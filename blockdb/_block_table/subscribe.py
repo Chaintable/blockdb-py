@@ -34,6 +34,10 @@ from blockdb._block_table.block import Block
 RECONNECT_MIN_S = 1          # 首次重连前等多久
 RECONNECT_MAX_S = 30         # 退避上限：一直连不上时最多这么久试一次
 RECONNECT_LOG_INTERVAL_S = 60   # 重连日志最多这么密（服务端频繁收流时别刷屏）
+# 重连游标最多允许多老。服务端对 start_timestamp 有回放窗口（max_lookback，默认 1h），
+# 超了直接 INVALID_ARGUMENT 拒掉。上游停写几小时的话，游标就一直停在最后一条事件上、
+# 越来越老——不夹一下的话，等上游恢复时我们已经连不上了，等于白重连。留足余量取 30min。
+CURSOR_MAX_AGE_S = 30 * 60
 
 
 class Subscribe:
@@ -82,6 +86,7 @@ class Subscribe:
         muted = 0        # 上次打印之后又悄悄重连了几次（服务端每来一条就收流时会很密）
         try:
             while not self._stop.is_set():
+                start = _fresh_enough(start)   # 游标太老服务端会拒（见 CURSOR_MAX_AGE_S）
                 try:
                     for ev in _client.subscribe_l2(table_ids, start,
                                                    self._remember_call):
@@ -93,7 +98,13 @@ class Subscribe:
                 except Exception as e:   # noqa: BLE001 —— 任何异常都只是"这条连接没了"
                     if self._stop.is_set():
                         break            # 是我们自己 cancel 的，不是故障
-                    why = f"订阅流中断（{type(e).__name__}: {e}）"
+                    if start is not None and _rejected_request(e):
+                        # 服务端嫌请求不对，最常见就是游标超出回放窗口。带着同一个游标
+                        # 重试多少次都一样，干脆丢掉游标只听新块（漏的块靠补洞找回）。
+                        start = None
+                        why = f"服务端拒了这次订阅（{e}）→ 丢掉游标、只听新块"
+                    else:
+                        why = f"订阅流中断（{type(e).__name__}: {e}）"
                 if self._stop.is_set():
                     break
                 # 打出来：以前这里是静默 continue，连不上时表现为"卡住不动"，没法排查。
@@ -101,8 +112,9 @@ class Subscribe:
                 now = time.monotonic()
                 if now - last_log >= RECONNECT_LOG_INTERVAL_S:
                     more = f"（这之前还重连了 {muted} 次）" if muted else ""
+                    cursor = "从上一条事件的游标续" if start is not None else "只听新块"
                     print(f"[subscribe] {why} → {wait}s 后重连{more}"
-                          f"（{len(table_ids)} 张表，从上一条事件的游标续；"
+                          f"（{len(table_ids)} 张表，{cursor}；"
                           f"断流期间的块要靠补洞找回）", flush=True)
                     last_log, muted = now, 0
                 else:
@@ -119,3 +131,20 @@ class Subscribe:
         self._call = call
         if self._stop.is_set():   # close() 和新建流撞上了：补一刀，别留下没人管的流
             self._cancel_call()
+
+
+def _fresh_enough(start):
+    """把重连游标夹进服务端的回放窗口内（见 CURSOR_MAX_AGE_S）。None 原样返回。"""
+    if start is None:
+        return None
+    floor = int(time.time()) - CURSOR_MAX_AGE_S
+    return floor if start < floor else start
+
+
+def _rejected_request(e) -> bool:
+    """服务端明确说"你这个请求不行"（INVALID_ARGUMENT），而不是连接层面的故障。"""
+    try:
+        import grpc
+        return isinstance(e, grpc.RpcError) and e.code() == grpc.StatusCode.INVALID_ARGUMENT
+    except Exception:   # 没装 grpc / 拿不到 code：当普通故障处理
+        return False
