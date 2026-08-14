@@ -20,9 +20,10 @@
 连接没了"，不代表"没有更多事件了"——早先版本把前者当成正常收尾直接 return，上游一停
 写，整条实时管道就跟着退出，上游恢复也没人再订阅。
 
-⚠ 重连后能不能拿到断流期间的事件，取决于服务端对 start_timestamp 的回放支持
-（prod 实测：回放窗口很短，基本只能听新块）。所以**断流期间的块要当成会漏**，
-靠调用方按高度补洞（见 blockx Pipeline.update 的 catch-up），别指望这里补齐。
+重连会带上游标，服务端把断流期间的事件回放出来（prod 实测：游标 5 分钟前 → 0.3s
+内收到积压事件）。但服务端的回放窗口只有 1 小时（max_lookback），游标比这更老会被
+直接拒掉，所以重连前会把游标夹到 CURSOR_MAX_AGE_S 以内——夹掉的那一段块会漏，
+靠调用方按高度补洞（见 blockx Pipeline.backfill）。
 """
 
 import threading
@@ -112,10 +113,10 @@ class Subscribe:
                 now = time.monotonic()
                 if now - last_log >= RECONNECT_LOG_INTERVAL_S:
                     more = f"（这之前还重连了 {muted} 次）" if muted else ""
-                    cursor = "从上一条事件的游标续" if start is not None else "只听新块"
+                    cursor = "带游标续（服务端回放断流期间的事件）" if start is not None \
+                        else "不带游标，只听新块"
                     print(f"[subscribe] {why} → {wait}s 后重连{more}"
-                          f"（{len(table_ids)} 张表，{cursor}；"
-                          f"断流期间的块要靠补洞找回）", flush=True)
+                          f"（{len(table_ids)} 张表，{cursor}）", flush=True)
                     last_log, muted = now, 0
                 else:
                     muted += 1
