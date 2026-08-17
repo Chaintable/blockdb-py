@@ -9,46 +9,14 @@ Time Table 的时间桶固定 60s，基于物理时间「向后取整、秒归�
 
 时间一律 UTC、一律 RFC3339 字符串（与 TIMESTAMP 列读回来的形态一致）：
 输入不带时区的按 UTC 理解，带时区的先折算成 UTC；输出恒为 '...Z'。
+认哪些输入写法见 `blockdb._time_str`（全仓共用一份）。
 """
 
 import datetime as _dt
 
+from blockdb._time_str import parse_time as _parse
+
 _OUT_FMT = "%Y-%m-%dT%H:%M:00Z"
-# 带时区的形式（RFC3339，'Z' 或 '+08:00'）必须收：TIMESTAMP 列读回来就是这个，
-# 用户拿 get_value 的 time_at 再喂回 align_time_at 是常规用法。
-_IN_FMTS = (
-    "%Y-%m-%d %H:%M:%S",
-    "%Y-%m-%dT%H:%M:%S",
-    "%Y-%m-%d %H:%M",
-    "%Y-%m-%dT%H:%M",
-    "%Y-%m-%d %H:%M:%S%z",
-    "%Y-%m-%dT%H:%M:%S%z",
-    "%Y-%m-%d %H:%M:%S.%f",
-    "%Y-%m-%dT%H:%M:%S.%f",
-    "%Y-%m-%d %H:%M:%S.%f%z",
-    "%Y-%m-%dT%H:%M:%S.%f%z",
-)
-
-
-def _to_naive_utc(dt: _dt.datetime) -> _dt.datetime:
-    """带时区的一律折算成 UTC 再去掉 tzinfo；naive 的原样当 UTC 用。"""
-    if dt.tzinfo is None:
-        return dt
-    return dt.astimezone(_dt.timezone.utc).replace(tzinfo=None)
-
-
-def _parse(value) -> _dt.datetime:
-    if isinstance(value, _dt.datetime):
-        return _to_naive_utc(value)
-    if not isinstance(value, str):
-        raise TypeError(f"time_at must be str or datetime, got {type(value).__name__}")
-    s = value.strip()
-    for fmt in _IN_FMTS:
-        try:
-            return _to_naive_utc(_dt.datetime.strptime(s, fmt))
-        except ValueError:
-            continue
-    raise ValueError(f"unrecognized time_at format: {value!r}")
 
 
 def align_time_at(value) -> str:
