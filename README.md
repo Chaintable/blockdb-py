@@ -205,17 +205,19 @@ job_id = t.upsert_time_rows(
 # 2) 读：查 row 在该时间桶时的状态（读也按同样规则对齐）
 row = t.get_value("0xabc...", "2026-05-18 17:04:40")
 print(row)
-# -> {"id": "0xabc...", "value": 123.456, "time_at": "2026-05-18 17:05:00"}
+# -> {"id": "0xabc...", "value": 123.456, "time_at": "2026-05-18T17:05:00Z"}
+#    注意：读回来的 time_at 是 RFC3339 字符串（TIMESTAMP 列统一直面字符串），
+#    可以直接再喂给 align_time_at / get_value / upsert_time_rows。
 
 # 3) 想提前确认会落到哪个桶？用 align_time_at 检查
-print(align_time_at("2026-05-18 17:04:35"))   # -> "2026-05-18 17:05:00"
-print(align_time_at("2026-05-18 17:04:00"))   # -> "2026-05-18 17:04:00"（已对齐，不进位）
-print(align_time_at("2026-05-18 17:04:59"))   # -> "2026-05-18 17:05:00"
+print(align_time_at("2026-05-18 17:04:35"))   # -> "2026-05-18T17:05:00Z"
+print(align_time_at("2026-05-18 17:04:00"))   # -> "2026-05-18T17:04:00Z"（已对齐，不进位）
+print(align_time_at("2026-05-18T17:04:59Z"))  # -> "2026-05-18T17:05:00Z"
 ```
 
 **最佳实践提示**
 
-- `time_at` 接受字符串（`YYYY-MM-DD HH:MM[:SS]` 或带 `T` 分隔）或 `datetime`。
+- `time_at` 接受字符串（`YYYY-MM-DD HH:MM[:SS]`、带 `T` 分隔、或 RFC3339 `2026-05-18T17:04:35Z` / `+08:00`）或 `datetime`；对齐后**统一输出 RFC3339**（`2026-05-18T17:05:00Z`），和读回来的 `time_at` 同一形态，可以直接互相传递。带时区的按 UTC 折算后再对齐；不带时区的按 UTC 理解。
 - 如果你的业务时间戳来自 pandas（`pd.Timestamp`），先 `.to_pydatetime()` 一下再传。
 - 不要自己手动 `floor("1min")` 后再传——SDK 自带向后取整，重复对齐反而可能错位。
 - TimeTable 表结构固定为 `{id, time_at, value}`，写入行里若带 `time_at` 会被服务端忽略。
