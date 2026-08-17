@@ -31,6 +31,7 @@ import time
 
 from blockdb._grpc_client import blockdb as _client
 from blockdb._block_table.block import Block
+from blockdb._time_str import to_epoch as _to_epoch
 
 RECONNECT_MIN_S = 1          # 首次重连前等多久
 RECONNECT_MAX_S = 30         # 退避上限：一直连不上时最多这么久试一次
@@ -43,8 +44,17 @@ CURSOR_MAX_AGE_S = 30 * 60
 
 class Subscribe:
     def __init__(self, tables=None, start_at=None):
+        """`start_at` = 起始游标，`None` 从最新开始。
+
+        收两种写法：**时间字符串**（RFC3339 `'2026-08-17T00:00:00Z'` / `+08:00`，
+        或 `'YYYY-MM-DD HH:MM[:SS]'`；不带时区的当 UTC）和 **epoch 秒**（int）。
+        wire 上这个游标是 int64 秒（服务端 `created_at`），所以字符串在这里就换算掉。
+        收字符串是因为用户手里的时间基本都是串——`block.timestamp` 就是 RFC3339；
+        以前只收 int，传串会在 `listen()` 里炸出一句看不懂的
+        `'<' not supported between instances of 'str' and 'int'`。
+        """
         self.tables = tables or []
-        self.start_at = start_at
+        self.start_at = _to_epoch(start_at)
         self._call = None       # 当前底层 gRPC call，close() 靠它叫停阻塞中的 recv
         self._stop = threading.Event()   # 置位 = 别再重连了（顺带把退避里的等待叫醒）
 
