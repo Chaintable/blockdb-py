@@ -99,7 +99,21 @@ def list_table(regex: str = ".*", type: str = "") -> list:
 # ---------- Block Meta ----------
 
 def _block_table_to_dict(t) -> dict:
-    return {"id": t.id, "type": t.type, "chain_id": t.chain_id}
+    """`start_height` = 该表的起始区块高度：**比它低的高度视为不存在**。
+
+    服务端两条写入路径都按它拦（低于 start_height 的块 / 整个区间都在它之下的 bundle
+    一律 QueryRejected），共识高度也从它起算。所以下游算回填起点、判空洞时不能再默认
+    从 0 起——多数表是 0，但不是所有（实测 `alphacop.st2.eth` = 25723889）。
+
+    **空表期间可变**：服务端只允许改空表的 start_height（非空表改会被拒），所以别把它
+    当常量长期缓存；一张正在写的表倒是稳定的。
+    """
+    return {
+        "id": t.id,
+        "type": t.type,
+        "chain_id": t.chain_id,
+        "start_height": t.start_height,
+    }
 
 
 def _block_column_to_dict(c) -> dict:

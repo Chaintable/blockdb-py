@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x10\x62lock_meta.proto\x12\rmeta.block.v1\"8\n\nBlockTable\x12\n\n\x02id\x18\x01 \x01(\t\x12\x0c\n\x04type\x18\x02 \x01(\t\x12\x10\n\x08\x63hain_id\x18\x03 \x01(\t\"G\n\x0b\x42lockColumn\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0c\n\x04name\x18\x02 \x01(\t\x12\x0c\n\x04type\x18\x03 \x01(\t\x12\n\n\x02id\x18\x04 \x01(\t\";\n\nBlockIndex\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0f\n\x07\x63olumns\x18\x02 \x03(\t\x12\n\n\x02id\x18\x03 \x01(\t\"\xc1\x01\n\x12\x42lockTableMetadata\x12.\n\x0b\x62lock_table\x18\x01 \x01(\x0b\x32\x19.meta.block.v1.BlockTable\x12\x31\n\rblock_columns\x18\x02 \x03(\x0b\x32\x1a.meta.block.v1.BlockColumn\x12\x30\n\rblock_indexes\x18\x03 \x03(\x0b\x32\x19.meta.block.v1.BlockIndex\x12\x16\n\x0e\x64\x65rived_tables\x18\x04 \x03(\t\"(\n\x14GetBlockTableRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\"X\n\x15GetBlockTableResponse\x12?\n\x14\x62lock_table_metadata\x18\x01 \x01(\x0b\x32!.meta.block.v1.BlockTableMetadata\"K\n\x17\x43reateBlockTableRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0c\n\x04type\x18\x02 \x01(\t\x12\x10\n\x08\x63hain_id\x18\x03 \x01(\t\"\x1a\n\x18\x43reateBlockTableResponse\"\x82\x01\n\x15SaveBlockTableRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12+\n\x07\x63olumns\x18\x02 \x03(\x0b\x32\x1a.meta.block.v1.BlockColumn\x12*\n\x07indexes\x18\x03 \x03(\x0b\x32\x19.meta.block.v1.BlockIndex\"\x18\n\x16SaveBlockTableResponse\")\n\x15\x44ropBlockTableRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\"\x18\n\x16\x44ropBlockTableResponse\"5\n\x16ListBlockTablesRequest\x12\r\n\x05regex\x18\x01 \x01(\t\x12\x0c\n\x04type\x18\x02 \x01(\t\"D\n\x17ListBlockTablesResponse\x12)\n\x06tables\x18\x01 \x03(\x0b\x32\x19.meta.block.v1.BlockTable2\xf3\x03\n\x10\x42lockMetaService\x12Z\n\rGetBlockTable\x12#.meta.block.v1.GetBlockTableRequest\x1a$.meta.block.v1.GetBlockTableResponse\x12\x63\n\x10\x43reateBlockTable\x12&.meta.block.v1.CreateBlockTableRequest\x1a\'.meta.block.v1.CreateBlockTableResponse\x12]\n\x0eSaveBlockTable\x12$.meta.block.v1.SaveBlockTableRequest\x1a%.meta.block.v1.SaveBlockTableResponse\x12]\n\x0e\x44ropBlockTable\x12$.meta.block.v1.DropBlockTableRequest\x1a%.meta.block.v1.DropBlockTableResponse\x12`\n\x0fListBlockTables\x12%.meta.block.v1.ListBlockTablesRequest\x1a&.meta.block.v1.ListBlockTablesResponseB?Z=github.com/Chaintable/blockdb/proto/meta/block/v1;blockmetav1b\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x10\x62lock_meta.proto\x12\rmeta.block.v1\"N\n\nBlockTable\x12\n\n\x02id\x18\x01 \x01(\t\x12\x0c\n\x04type\x18\x02 \x01(\t\x12\x10\n\x08\x63hain_id\x18\x03 \x01(\t\x12\x14\n\x0cstart_height\x18\x04 \x01(\x03\"G\n\x0b\x42lockColumn\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0c\n\x04name\x18\x02 \x01(\t\x12\x0c\n\x04type\x18\x03 \x01(\t\x12\n\n\x02id\x18\x04 \x01(\t\";\n\nBlockIndex\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0f\n\x07\x63olumns\x18\x02 \x03(\t\x12\n\n\x02id\x18\x03 \x01(\t\"\xc1\x01\n\x12\x42lockTableMetadata\x12.\n\x0b\x62lock_table\x18\x01 \x01(\x0b\x32\x19.meta.block.v1.BlockTable\x12\x31\n\rblock_columns\x18\x02 \x03(\x0b\x32\x1a.meta.block.v1.BlockColumn\x12\x30\n\rblock_indexes\x18\x03 \x03(\x0b\x32\x19.meta.block.v1.BlockIndex\x12\x16\n\x0e\x64\x65rived_tables\x18\x04 \x03(\t\"(\n\x14GetBlockTableRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\"X\n\x15GetBlockTableResponse\x12?\n\x14\x62lock_table_metadata\x18\x01 \x01(\x0b\x32!.meta.block.v1.BlockTableMetadata\"a\n\x17\x43reateBlockTableRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0c\n\x04type\x18\x02 \x01(\t\x12\x10\n\x08\x63hain_id\x18\x03 \x01(\t\x12\x14\n\x0cstart_height\x18\x04 \x01(\x03\"\x1a\n\x18\x43reateBlockTableResponse\"\x82\x01\n\x15SaveBlockTableRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12+\n\x07\x63olumns\x18\x02 \x03(\x0b\x32\x1a.meta.block.v1.BlockColumn\x12*\n\x07indexes\x18\x03 \x03(\x0b\x32\x19.meta.block.v1.BlockIndex\"\x18\n\x16SaveBlockTableResponse\"]\n\x1dUpdateBlockTableConfigRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x19\n\x0cstart_height\x18\x02 \x01(\x03H\x00\x88\x01\x01\x42\x0f\n\r_start_height\" \n\x1eUpdateBlockTableConfigResponse\")\n\x15\x44ropBlockTableRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\"\x18\n\x16\x44ropBlockTableResponse\".\n\x1a\x43learBlockTableDataRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\"\x1d\n\x1b\x43learBlockTableDataResponse\"5\n\x16ListBlockTablesRequest\x12\r\n\x05regex\x18\x01 \x01(\t\x12\x0c\n\x04type\x18\x02 \x01(\t\"D\n\x17ListBlockTablesResponse\x12)\n\x06tables\x18\x01 \x03(\x0b\x32\x19.meta.block.v1.BlockTable2\xd8\x05\n\x10\x42lockMetaService\x12Z\n\rGetBlockTable\x12#.meta.block.v1.GetBlockTableRequest\x1a$.meta.block.v1.GetBlockTableResponse\x12\x63\n\x10\x43reateBlockTable\x12&.meta.block.v1.CreateBlockTableRequest\x1a\'.meta.block.v1.CreateBlockTableResponse\x12]\n\x0eSaveBlockTable\x12$.meta.block.v1.SaveBlockTableRequest\x1a%.meta.block.v1.SaveBlockTableResponse\x12u\n\x16UpdateBlockTableConfig\x12,.meta.block.v1.UpdateBlockTableConfigRequest\x1a-.meta.block.v1.UpdateBlockTableConfigResponse\x12]\n\x0e\x44ropBlockTable\x12$.meta.block.v1.DropBlockTableRequest\x1a%.meta.block.v1.DropBlockTableResponse\x12l\n\x13\x43learBlockTableData\x12).meta.block.v1.ClearBlockTableDataRequest\x1a*.meta.block.v1.ClearBlockTableDataResponse\x12`\n\x0fListBlockTables\x12%.meta.block.v1.ListBlockTablesRequest\x1a&.meta.block.v1.ListBlockTablesResponseB?Z=github.com/Chaintable/blockdb/proto/meta/block/v1;blockmetav1b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,33 +33,41 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'Z=github.com/Chaintable/blockdb/proto/meta/block/v1;blockmetav1'
   _globals['_BLOCKTABLE']._serialized_start=35
-  _globals['_BLOCKTABLE']._serialized_end=91
-  _globals['_BLOCKCOLUMN']._serialized_start=93
-  _globals['_BLOCKCOLUMN']._serialized_end=164
-  _globals['_BLOCKINDEX']._serialized_start=166
-  _globals['_BLOCKINDEX']._serialized_end=225
-  _globals['_BLOCKTABLEMETADATA']._serialized_start=228
-  _globals['_BLOCKTABLEMETADATA']._serialized_end=421
-  _globals['_GETBLOCKTABLEREQUEST']._serialized_start=423
-  _globals['_GETBLOCKTABLEREQUEST']._serialized_end=463
-  _globals['_GETBLOCKTABLERESPONSE']._serialized_start=465
-  _globals['_GETBLOCKTABLERESPONSE']._serialized_end=553
-  _globals['_CREATEBLOCKTABLEREQUEST']._serialized_start=555
-  _globals['_CREATEBLOCKTABLEREQUEST']._serialized_end=630
-  _globals['_CREATEBLOCKTABLERESPONSE']._serialized_start=632
-  _globals['_CREATEBLOCKTABLERESPONSE']._serialized_end=658
-  _globals['_SAVEBLOCKTABLEREQUEST']._serialized_start=661
-  _globals['_SAVEBLOCKTABLEREQUEST']._serialized_end=791
-  _globals['_SAVEBLOCKTABLERESPONSE']._serialized_start=793
-  _globals['_SAVEBLOCKTABLERESPONSE']._serialized_end=817
-  _globals['_DROPBLOCKTABLEREQUEST']._serialized_start=819
-  _globals['_DROPBLOCKTABLEREQUEST']._serialized_end=860
-  _globals['_DROPBLOCKTABLERESPONSE']._serialized_start=862
-  _globals['_DROPBLOCKTABLERESPONSE']._serialized_end=886
-  _globals['_LISTBLOCKTABLESREQUEST']._serialized_start=888
-  _globals['_LISTBLOCKTABLESREQUEST']._serialized_end=941
-  _globals['_LISTBLOCKTABLESRESPONSE']._serialized_start=943
-  _globals['_LISTBLOCKTABLESRESPONSE']._serialized_end=1011
-  _globals['_BLOCKMETASERVICE']._serialized_start=1014
-  _globals['_BLOCKMETASERVICE']._serialized_end=1513
+  _globals['_BLOCKTABLE']._serialized_end=113
+  _globals['_BLOCKCOLUMN']._serialized_start=115
+  _globals['_BLOCKCOLUMN']._serialized_end=186
+  _globals['_BLOCKINDEX']._serialized_start=188
+  _globals['_BLOCKINDEX']._serialized_end=247
+  _globals['_BLOCKTABLEMETADATA']._serialized_start=250
+  _globals['_BLOCKTABLEMETADATA']._serialized_end=443
+  _globals['_GETBLOCKTABLEREQUEST']._serialized_start=445
+  _globals['_GETBLOCKTABLEREQUEST']._serialized_end=485
+  _globals['_GETBLOCKTABLERESPONSE']._serialized_start=487
+  _globals['_GETBLOCKTABLERESPONSE']._serialized_end=575
+  _globals['_CREATEBLOCKTABLEREQUEST']._serialized_start=577
+  _globals['_CREATEBLOCKTABLEREQUEST']._serialized_end=674
+  _globals['_CREATEBLOCKTABLERESPONSE']._serialized_start=676
+  _globals['_CREATEBLOCKTABLERESPONSE']._serialized_end=702
+  _globals['_SAVEBLOCKTABLEREQUEST']._serialized_start=705
+  _globals['_SAVEBLOCKTABLEREQUEST']._serialized_end=835
+  _globals['_SAVEBLOCKTABLERESPONSE']._serialized_start=837
+  _globals['_SAVEBLOCKTABLERESPONSE']._serialized_end=861
+  _globals['_UPDATEBLOCKTABLECONFIGREQUEST']._serialized_start=863
+  _globals['_UPDATEBLOCKTABLECONFIGREQUEST']._serialized_end=956
+  _globals['_UPDATEBLOCKTABLECONFIGRESPONSE']._serialized_start=958
+  _globals['_UPDATEBLOCKTABLECONFIGRESPONSE']._serialized_end=990
+  _globals['_DROPBLOCKTABLEREQUEST']._serialized_start=992
+  _globals['_DROPBLOCKTABLEREQUEST']._serialized_end=1033
+  _globals['_DROPBLOCKTABLERESPONSE']._serialized_start=1035
+  _globals['_DROPBLOCKTABLERESPONSE']._serialized_end=1059
+  _globals['_CLEARBLOCKTABLEDATAREQUEST']._serialized_start=1061
+  _globals['_CLEARBLOCKTABLEDATAREQUEST']._serialized_end=1107
+  _globals['_CLEARBLOCKTABLEDATARESPONSE']._serialized_start=1109
+  _globals['_CLEARBLOCKTABLEDATARESPONSE']._serialized_end=1138
+  _globals['_LISTBLOCKTABLESREQUEST']._serialized_start=1140
+  _globals['_LISTBLOCKTABLESREQUEST']._serialized_end=1193
+  _globals['_LISTBLOCKTABLESRESPONSE']._serialized_start=1195
+  _globals['_LISTBLOCKTABLESRESPONSE']._serialized_end=1263
+  _globals['_BLOCKMETASERVICE']._serialized_start=1266
+  _globals['_BLOCKMETASERVICE']._serialized_end=1994
 # @@protoc_insertion_point(module_scope)

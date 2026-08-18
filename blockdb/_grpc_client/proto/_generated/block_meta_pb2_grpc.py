@@ -49,10 +49,20 @@ class BlockMetaServiceStub(object):
                 request_serializer=block__meta__pb2.SaveBlockTableRequest.SerializeToString,
                 response_deserializer=block__meta__pb2.SaveBlockTableResponse.FromString,
                 _registered_method=True)
+        self.UpdateBlockTableConfig = channel.unary_unary(
+                '/meta.block.v1.BlockMetaService/UpdateBlockTableConfig',
+                request_serializer=block__meta__pb2.UpdateBlockTableConfigRequest.SerializeToString,
+                response_deserializer=block__meta__pb2.UpdateBlockTableConfigResponse.FromString,
+                _registered_method=True)
         self.DropBlockTable = channel.unary_unary(
                 '/meta.block.v1.BlockMetaService/DropBlockTable',
                 request_serializer=block__meta__pb2.DropBlockTableRequest.SerializeToString,
                 response_deserializer=block__meta__pb2.DropBlockTableResponse.FromString,
+                _registered_method=True)
+        self.ClearBlockTableData = channel.unary_unary(
+                '/meta.block.v1.BlockMetaService/ClearBlockTableData',
+                request_serializer=block__meta__pb2.ClearBlockTableDataRequest.SerializeToString,
+                response_deserializer=block__meta__pb2.ClearBlockTableDataResponse.FromString,
                 _registered_method=True)
         self.ListBlockTables = channel.unary_unary(
                 '/meta.block.v1.BlockMetaService/ListBlockTables',
@@ -82,7 +92,19 @@ class BlockMetaServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def UpdateBlockTableConfig(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def DropBlockTable(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ClearBlockTableData(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -112,10 +134,20 @@ def add_BlockMetaServiceServicer_to_server(servicer, server):
                     request_deserializer=block__meta__pb2.SaveBlockTableRequest.FromString,
                     response_serializer=block__meta__pb2.SaveBlockTableResponse.SerializeToString,
             ),
+            'UpdateBlockTableConfig': grpc.unary_unary_rpc_method_handler(
+                    servicer.UpdateBlockTableConfig,
+                    request_deserializer=block__meta__pb2.UpdateBlockTableConfigRequest.FromString,
+                    response_serializer=block__meta__pb2.UpdateBlockTableConfigResponse.SerializeToString,
+            ),
             'DropBlockTable': grpc.unary_unary_rpc_method_handler(
                     servicer.DropBlockTable,
                     request_deserializer=block__meta__pb2.DropBlockTableRequest.FromString,
                     response_serializer=block__meta__pb2.DropBlockTableResponse.SerializeToString,
+            ),
+            'ClearBlockTableData': grpc.unary_unary_rpc_method_handler(
+                    servicer.ClearBlockTableData,
+                    request_deserializer=block__meta__pb2.ClearBlockTableDataRequest.FromString,
+                    response_serializer=block__meta__pb2.ClearBlockTableDataResponse.SerializeToString,
             ),
             'ListBlockTables': grpc.unary_unary_rpc_method_handler(
                     servicer.ListBlockTables,
@@ -215,6 +247,33 @@ class BlockMetaService(object):
             _registered_method=True)
 
     @staticmethod
+    def UpdateBlockTableConfig(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/meta.block.v1.BlockMetaService/UpdateBlockTableConfig',
+            block__meta__pb2.UpdateBlockTableConfigRequest.SerializeToString,
+            block__meta__pb2.UpdateBlockTableConfigResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def DropBlockTable(request,
             target,
             options=(),
@@ -231,6 +290,33 @@ class BlockMetaService(object):
             '/meta.block.v1.BlockMetaService/DropBlockTable',
             block__meta__pb2.DropBlockTableRequest.SerializeToString,
             block__meta__pb2.DropBlockTableResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ClearBlockTableData(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/meta.block.v1.BlockMetaService/ClearBlockTableData',
+            block__meta__pb2.ClearBlockTableDataRequest.SerializeToString,
+            block__meta__pb2.ClearBlockTableDataResponse.FromString,
             options,
             channel_credentials,
             insecure,
