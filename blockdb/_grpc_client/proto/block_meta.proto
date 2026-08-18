@@ -8,7 +8,9 @@ service BlockMetaService {
   rpc GetBlockTable(GetBlockTableRequest) returns (GetBlockTableResponse);
   rpc CreateBlockTable(CreateBlockTableRequest) returns (CreateBlockTableResponse);
   rpc SaveBlockTable(SaveBlockTableRequest) returns (SaveBlockTableResponse);
+  rpc UpdateBlockTableConfig(UpdateBlockTableConfigRequest) returns (UpdateBlockTableConfigResponse);
   rpc DropBlockTable(DropBlockTableRequest) returns (DropBlockTableResponse);
+  rpc ClearBlockTableData(ClearBlockTableDataRequest) returns (ClearBlockTableDataResponse);
   rpc ListBlockTables(ListBlockTablesRequest) returns (ListBlockTablesResponse);
 }
 
@@ -16,6 +18,7 @@ message BlockTable {
   string id = 1;
   string type = 2;
   string chain_id = 3;
+  int64 start_height = 4;
 }
 
 message BlockColumn {
@@ -50,6 +53,7 @@ message CreateBlockTableRequest {
   string table_id = 1;
   string type = 2;
   string chain_id = 3;
+  int64 start_height = 4;
 }
 
 message CreateBlockTableResponse {}
@@ -62,11 +66,24 @@ message SaveBlockTableRequest {
 
 message SaveBlockTableResponse {}
 
+message UpdateBlockTableConfigRequest {
+  string table_id = 1;
+  optional int64 start_height = 2;
+}
+
+message UpdateBlockTableConfigResponse {}
+
 message DropBlockTableRequest {
   string table_id = 1;
 }
 
 message DropBlockTableResponse {}
+
+message ClearBlockTableDataRequest {
+  string table_id = 1;
+}
+
+message ClearBlockTableDataResponse {}
 
 message ListBlockTablesRequest {
   string regex = 1;
