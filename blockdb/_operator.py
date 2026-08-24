@@ -1,6 +1,7 @@
 """Operator pipeline — chainable filter / deduplicate, serializes to Substrait-style JSON.
 
-用法（只构造 AST，blockx 那边还没接，暂不联调）：
+Usage (this only builds the AST; the blockx side does not consume it yet, so the two are not
+integrated):
 
     from blockdb import Column
     from blockdb._operator import filter
@@ -12,10 +13,11 @@
         )
         .deduplicate(Column('tx_id'), Column('from_addr'))
     )
-    op.to_dict()    # → {"relations": [...]}
-    op.to_json()    # → str
+    op.to_dict()    # -> {"relations": [...]}
+    op.to_json()    # -> str
 
-输出格式约定（参考组长给的 substrait 子集，只覆盖 read / filter / deduplicate）：
+Output format (the substrait subset agreed with the team lead, covering only read / filter /
+deduplicate):
 
     {
       "relations": [
@@ -31,21 +33,23 @@
       ]
     }
 
-约定：
-- `named_table.names = ["source_table"]` 是占位；blockx 拼到具体 source 时由
-  服务端按 trigger 表名重写（或后续暴露 `read(table)` 入口让用户显式指定）。
-- `base_schema.names` 收集流水线引用过的列，按**首次出现的顺序**排（filter
-  扫描里 selection placeholder 的出现顺序 → deduplicate keys 顺序）。
-- 所有 selection 节点的 `struct_field.field` 是 `base_schema.names` 里的下标。
-- 比较 / 逻辑算子用 substrait 函数名：equal / not_equal / lt / lte / gt / gte /
-  and / or / not。
-- 字面量用 i64 / fp64 / string / boolean / binary（hex）；python int 一律 i64。
+Conventions:
+- `named_table.names = ["source_table"]` is a placeholder; when blockx binds a concrete source
+  the server rewrites it to the trigger table name (or a `read(table)` entry point may be exposed
+  later so users can name it explicitly).
+- `base_schema.names` collects the columns the pipeline references, in **first-seen order** (the
+  order the selection placeholders appear in the filter scan, then the deduplicate keys).
+- The `struct_field.field` of every selection node is an index into `base_schema.names`.
+- Comparison / logical operators use substrait function names: equal / not_equal / lt / lte / gt /
+  gte / and / or / not.
+- Literals are i64 / fp64 / string / boolean / binary (hex); a Python int is always i64.
 
-实现要点：
-- 复用 `blockdb._column` 里的 `_Expr / _Cmp / _BinLogical / _Not / _In` 不再
-  搞一套表达式类（Column 重载已经能拿到完整 AST）。
-- selection 在构造期先用 `{"_col_name": name}` 占位，`to_dict()` 时一次性扫描收集
-  列名 → 重写成 `{"field": idx}`，避免用户一边构造一边声明 schema。
+Implementation notes:
+- `_Expr / _Cmp / _BinLogical / _Not / _In` from `blockdb._column` are reused instead of building
+  a second expression hierarchy (the Column overloads already produce the full AST).
+- During construction a selection is a `{"_col_name": name}` placeholder; `to_dict()` scans once
+  to collect the column names and rewrites them into `{"field": idx}`, so users do not have to
+  declare a schema while building.
 """
 
 import json
@@ -78,7 +82,7 @@ def _literal_substrait(v) -> dict:
     if isinstance(v, bool):
         return {"literal": {"boolean": v}}
     if isinstance(v, int):
-        # 默认 i32（对齐 blockx 已发布的解释器示例）；超 32 位再 i64
+        # i32 by default (matching the interpreter examples blockx published); i64 beyond 32 bits
         if _I32_MIN <= v <= _I32_MAX:
             return {"literal": {"i32": v}}
         return {"literal": {"i64": v}}
@@ -126,7 +130,7 @@ def _expr_to_substrait(expr) -> dict:
             }
         }
     if isinstance(expr, _In):
-        # substrait 没有原生 in，用 equal 链 + or 展开（2+ values 时折叠）
+        # substrait has no native in, so it is expanded into a chain of equal + or (folded for 2+ values)
         if not expr.values:
             return {"literal": {"boolean": False}}
         eqs = [
@@ -162,10 +166,11 @@ def _col_name(c) -> str:
 
 
 class Operator:
-    """链式 operator pipeline。用 `Operator().filter(...).deduplicate(...)` 链式构造。
+    """Chainable operator pipeline. Built as `Operator().filter(...).deduplicate(...)`.
 
-    注意：不支持级联 filter——连写 `.filter(A).filter(B)` 会拆成多个 filter 算子、
-    可能阻断谓词下推，直接报错。请合并成一个：`.filter(A & B)`。
+    Note: cascaded filters are not supported -- chaining `.filter(A).filter(B)` would produce
+    several filter operators and can block predicate pushdown, so it raises. Combine them into
+    one: `.filter(A & B)`.
     """
 
     def __init__(self, source: str = _SOURCE_PLACEHOLDER):
@@ -194,7 +199,7 @@ class Operator:
         return self
 
     def to_dict(self) -> dict:
-        # 1) 收集所有引用列（first-seen 顺序）
+        # 1) collect every referenced column (in first-seen order)
         order = []
         index = {}
 
@@ -227,7 +232,7 @@ class Operator:
                 for k in payload:
                     _record(k)
 
-        # 2) clone & 把 selection placeholder 重写成 field 下标
+        # 2) clone and rewrite the selection placeholders into field indices
         def _resolve(node):
             if isinstance(node, list):
                 return [_resolve(x) for x in node]
@@ -291,10 +296,10 @@ class Operator:
 
 
 def filter(expr) -> Operator:
-    """新建 operator 链并附加一个 filter 步骤。"""
+    """Start a new operator chain with a filter step."""
     return Operator().filter(expr)
 
 
 def deduplicate(*cols) -> Operator:
-    """新建 operator 链并附加一个 deduplicate 步骤（也允许作为链首）。"""
+    """Start a new operator chain with a deduplicate step (also allowed as the first step)."""
     return Operator().deduplicate(*cols)

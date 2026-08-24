@@ -1,15 +1,17 @@
-"""time_at 时间桶对齐.
+"""time_at time bucket alignment.
 
-Time Table 的时间桶固定 60s，基于物理时间「向后取整、秒归零」产生：
+A Time Table's buckets are fixed at 60s and derived from physical time by rounding up and
+zeroing the seconds:
   17:04:35 => 17:05:00
-  17:04:00 => 17:04:00   # 秒恰为 0，已对齐，不进位
+  17:04:00 => 17:04:00   # already aligned (seconds are 0), no carry
 
-对齐在 SDK 侧做（读、写都对齐）：17:04:35 所属的时间桶就是向后取整的
-17:05:00，因此读、写口径一致。
+Alignment happens SDK-side (on both reads and writes): the bucket 17:04:35 belongs to is the
+rounded-up 17:05:00, so reads and writes agree.
 
-时间一律 UTC、一律 RFC3339 字符串（与 TIMESTAMP 列读回来的形态一致）：
-输入不带时区的按 UTC 理解，带时区的先折算成 UTC；输出恒为 '...Z'。
-认哪些输入写法见 `blockdb._time_str`（全仓共用一份）。
+Time is always UTC and always an RFC3339 string (the same shape a TIMESTAMP column reads back
+as): input without a timezone is understood as UTC, input with one is converted to UTC, and
+output is always '...Z'. The accepted input spellings live in `blockdb._time_str` (shared by the
+whole repo).
 """
 
 import datetime as _dt
@@ -20,10 +22,12 @@ _OUT_FMT = "%Y-%m-%dT%H:%M:00Z"
 
 
 def align_time_at(value) -> str:
-    """向后取整到整分钟、秒归零，输出 RFC3339 'YYYY-MM-DDTHH:MM:00Z'。
+    """Round up to a whole minute with zeroed seconds, returning RFC3339
+    'YYYY-MM-DDTHH:MM:00Z'.
 
-    秒/微秒非 0 时进位到下一整分钟；恰为整分钟则原样。接受 str（含 RFC3339，
-    如 '2026-08-16T22:43:00Z'）或 datetime；带时区的按 UTC 折算。
+    Non-zero seconds/microseconds carry into the next whole minute; an exact minute is left alone.
+    Accepts a str (including RFC3339 such as '2026-08-16T22:43:00Z') or a datetime; anything with
+    a timezone is converted to UTC.
     """
     dt = _parse(value)
     if dt.second or dt.microsecond:

@@ -217,8 +217,8 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# tests (本地开发，不入仓库)
+# tests (local development, not committed)
 test/
 
-# 文档
+# docs
 docs/

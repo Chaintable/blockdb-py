@@ -55,21 +55,21 @@ class BatchWriteServiceServicer(object):
     """Missing associated documentation comment in .proto file."""
 
     def InitWriteJob(self, request, context):
-        """第 1 步：申请/初始化写入 Job（绑定元数据与策略）
+        """Step 1: request/initialise a write Job (binding its metadata and strategy)
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def CommitWriteJob(self, request, context):
-        """第 3 步：触发/提交写入 Job（附带上传的文件信息）
+        """Step 3: trigger/commit the write Job (with the uploaded file's information)
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def CancelWriteJob(self, request, context):
-        """取消某个job的API
+        """API to cancel a job
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

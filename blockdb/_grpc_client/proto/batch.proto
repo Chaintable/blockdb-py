@@ -4,17 +4,18 @@ package blockdb.v1;
 
 option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
 
-// 与服务端 proto/blockdb/v1/batch.proto 同源，仅把 import 路径改成本仓库的扁平布局。
+// Same source as the server's proto/blockdb/v1/batch.proto; only the import paths were changed to
+// this repo's flat layout.
 import "common.proto";
 
 service BatchWriteService {
-  // 第 1 步：申请/初始化写入 Job（绑定元数据与策略）
+  // Step 1: request/initialise a write Job (binding its metadata and strategy)
   rpc InitWriteJob(InitWriteJobRequest) returns (InitWriteJobResponse);
 
-  // 第 3 步：触发/提交写入 Job（附带上传的文件信息）
+  // Step 3: trigger/commit the write Job (with the uploaded file's information)
   rpc CommitWriteJob(CommitWriteJobRequest) returns (CommitWriteJobResponse);
 
-  // 取消某个job的API
+  // API to cancel a job
   rpc CancelWriteJob(CancelWriteJobRequest) returns (CancelWriteJobResponse);
 }
 
@@ -31,7 +32,7 @@ message NormalTableUpsertStrategy {
 message InitWriteJobRequest {
   string table_id = 1;
 
-  // 绑定写入模式及其专属控制参数
+  // Binds the write mode and its own control parameters
   oneof strategy {
     BlockTableOverwriteStrategy block_overwrite = 2;
     NormalTableUpsertStrategy normal_upsert = 3;
@@ -39,21 +40,21 @@ message InitWriteJobRequest {
 }
 
 message InitWriteJobResponse {
-  string job_id = 1;        // 全局唯一的任务 ID
-  string data_url = 2;      // presign s3上传url
+  string job_id = 1;        // globally unique job ID
+  string data_url = 2;      // presigned s3 upload url
 }
 
-// ------------------- 第 3 步相关定义 -------------------
+// ------------------- step 3 definitions -------------------
 
 message FileInfo {
-  int64 row_count = 1;  // 该文件的行数
+  int64 row_count = 1;  // number of rows in this file
 }
 
 message CommitWriteJobRequest {
   string table_id = 1;
-  string job_id = 2;   // 第 1 步获取的 job_id
+  string job_id = 2;   // the job_id obtained in step 1
 
-  FileInfo file = 3;   // 单文件信息
+  FileInfo file = 3;   // single file information
 }
 
 message CommitWriteJobResponse {

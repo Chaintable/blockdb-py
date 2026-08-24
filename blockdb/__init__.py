@@ -1,15 +1,16 @@
-"""blockdb — 数据层（v1 骨架，Phase 0）.
+"""blockdb — data layer (v1 skeleton, Phase 0).
 
-公共 API 全部从包根导入（`from blockdb import ...`）。实现模块一律以下划线开头
-（`_table` / `_block_table` / `_time_table` / `_column` / `_operator` / `_logical_type`），
-不对外暴露，避免小写模块名和工具类（`Table` / `TimeTable` / ...）在自动补全里并列干扰。
+The whole public API is imported from the package root (`from blockdb import ...`).
+Implementation modules are all underscore-prefixed (`_table` / `_block_table` / `_time_table` /
+`_column` / `_operator` / `_logical_type`) and are not exposed, so lowercase module names do not
+show up next to the utility classes (`Table` / `TimeTable` / ...) in autocompletion.
 """
 
 from importlib.metadata import version as _pkg_version, PackageNotFoundError
 
 try:
     __version__ = _pkg_version("blockdb-py")
-except PackageNotFoundError:  # 源码树里没装时（未 build）
+except PackageNotFoundError:  # running from a source tree with no install (not built)
     __version__ = "0+unknown"
 
 from blockdb._table import Table

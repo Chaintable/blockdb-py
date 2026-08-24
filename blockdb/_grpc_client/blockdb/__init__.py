@@ -1,7 +1,8 @@
 """blockdb client dispatcher.
 
-上层（blockdb 包）直接 `from blockdb._grpc_client.blockdb import get_row` 等，
-本模块根据 grpc_client.mode.is_mock() 路由到 real / mock 实现。
+Callers above (the blockdb package) import directly, e.g.
+`from blockdb._grpc_client.blockdb import get_row`, and this module routes to the real / mock
+implementation according to grpc_client.mode.is_mock().
 """
 
 import importlib as _importlib
@@ -28,7 +29,7 @@ def _table():
 
 
 def _batch():
-    """BatchWrite 的 mock 复用 table_mock（内存里当普通 bundle 写）。"""
+    """BatchWrite's mock reuses table_mock (an in-memory plain bundle write)."""
     global _real_batch
     if _mode.is_mock():
         return _mock_table
@@ -47,7 +48,7 @@ def _sub():
 
 
 def _meta():
-    """Meta 暂不提供 mock；mock 模式下直接报错。"""
+    """Meta has no mock for now; it raises in mock mode."""
     global _real_meta
     if _mode.is_mock():
         raise NotImplementedError("blockdb meta mock not implemented yet")
@@ -120,7 +121,7 @@ def upsert_block_bundle(table_id, bundle, rows, sync=False):
     return _table().upsert_block_bundle(table_id, bundle, rows, sync)
 
 
-# ---------- L2 batch write（走 S3，见 batch.py） ----------
+# ---------- L2 batch write (via S3, see batch.py) ----------
 
 def batch_upsert_block_bundle(table_id, bundle, rows):
     if _debug.is_debug():
@@ -136,7 +137,7 @@ def batch_upsert_rows(table_id, rows, condition=None, update_columns=None):
 
 def cancel_batch_write_job(table_id, job_id):
     if _debug.is_debug():
-        return job_id  # debug 模式没真 job，取消是空操作
+        return job_id  # debug mode has no real job, so cancelling is a no-op
     return _batch().cancel_write_job(table_id, job_id)
 
 

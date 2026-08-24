@@ -1,17 +1,18 @@
-"""gRPC channel 工厂.
+"""gRPC channel factory.
 
-所有服务经 UDS 走 notebook 执行引擎的 proxy（PROXY_SOCKET_PATH 必须设置）。
-链路：sdk --UDS--> proxy --TCP--> blockDB。
-proxy 按 gRPC 方法路径 /blockdb.v1.<Service>/<Method> 转发到对应后端。
-直连 ELB 或内网 endpoint 不再支持；显式传入 endpoint 参数仅供调试使用。
+Every service goes over UDS through the notebook execution engine's proxy (PROXY_SOCKET_PATH must
+be set). Path: sdk --UDS--> proxy --TCP--> blockDB.
+The proxy forwards to the matching backend by gRPC method path /blockdb.v1.<Service>/<Method>.
+Direct ELB or intranet endpoints are no longer supported; the explicit endpoint argument is for
+debugging only.
 """
 
 import os
 import threading
 import grpc
 
-# gRPC 默认 max_receive_message_length = 4MB，对 trace.eth 这种大表 SELECT *
-# 一次拉就会 RESOURCE_EXHAUSTED。统一抬到 64MB（send 也一并放宽）。
+# The gRPC default max_receive_message_length = 4MB, which a single SELECT * over a large table
+# such as trace.eth exceeds with RESOURCE_EXHAUSTED. Raised to 64MB (send is widened too).
 _MAX_MSG_BYTES = 64 * 1024 * 1024
 _CHANNEL_OPTIONS = [
     ("grpc.max_receive_message_length", _MAX_MSG_BYTES),
@@ -30,7 +31,8 @@ _channel_cache = {}
 _stub_cache = {}
 _CACHE_MISS = object()
 
-# Legacy direct endpoints (不再用于代码，proxy 会用到；留此备查 / 调试时手动指定 endpoint 参数):
+# Legacy direct endpoints (no longer used in code, but the proxy uses them; kept for reference and
+# for manually passing an endpoint while debugging):
 #   prod meta/time_meta/block_meta: blockdb-meta-627ca6a3ad9713e0.elb.ap-northeast-1.amazonaws.com:8080
 #   prod read/block_read/time_read: blockdb-read-4a1a0be2b32c32af.elb.ap-northeast-1.amazonaws.com:8080
 #   prod block_blockread:           blockdb-block-read-99c2b9d94650e250.elb.ap-northeast-1.amazonaws.com:8080
@@ -45,7 +47,7 @@ _CACHE_MISS = object()
 #   dev  subscribe:  blockdb-subscribe-dev-ed06cf02d6c313e0.elb.ap-northeast-1.amazonaws.com:8080
 _PROXY_ENV = "PROXY_SOCKET_PATH"
 
-# 每个 kind 的路由只往 stdout 打印一次。
+# The route of each kind is printed to stdout only once.
 _logged_kinds: set = set()
 
 
@@ -97,7 +99,7 @@ def set_channel_factory(factory) -> None:
 
 
 def _proxy_target() -> str:
-    """返回 UDS proxy target；PROXY_SOCKET_PATH 未设时 raise。"""
+    """Return the UDS proxy target; raises when PROXY_SOCKET_PATH is unset."""
     sock = os.environ.get(_PROXY_ENV)
     if not sock:
         raise RuntimeError(

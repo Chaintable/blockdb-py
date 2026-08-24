@@ -1,14 +1,15 @@
-"""Real 实现：blockDB Table RPC 封装.
+"""Real implementation: blockDB Table RPC wrappers.
 
-依赖 pb2：common / table / block / time。Value wrap 走 _serde；ResultSet → list[dict] 同样走 _serde。
-Phase 4 会把 LogicalType 接入 ResultSet 反序列化（目前按 Value oneof 朴素还原）。
+Depends on the common / table / block / time pb2 modules. Value wrapping goes through _serde, as
+does ResultSet -> list[dict]. Phase 4 will wire LogicalType into ResultSet deserialisation (for
+now values are restored naively from the Value oneof).
 
-dev 环境为「合并前」按 service 拆分部署（见 connection.py 与
-docs/修改endpoint/blockdb dev环境部署.md），故 stub 仍是 TableReadService 等
-per-layer，按 kind 拨对应 channel。
+The dev environment is deployed "pre-merge", split per service (see connection.py and the blockdb
+dev deployment notes under docs/), so the stubs are still per-layer (TableReadService and friends)
+and the matching channel is picked by kind.
 """
 
-import blockdb._grpc_client as grpc_client  # noqa: F401  # 注入 pb2 path
+import blockdb._grpc_client as grpc_client  # noqa: F401  # injects the pb2 path
 
 import common_pb2  # noqa: E402
 import table_pb2  # noqa: E402
@@ -54,10 +55,10 @@ def filter_rows(table_id: str, filters: str = "", order_by: str = "",
 
 
 def scan_iter(sql: str):
-    """Server-streaming Scan: 一行一行 yield，避免大表一次性吃光内存。
+    """Server-streaming Scan: yields row by row so a large table does not eat all the memory at once.
 
-    服务端 proto: `message ScanRequest { string sql = 1; }`。整段 SQL 由调用方
-    自己拼，wrapper 透传。
+    Server proto: `message ScanRequest { string sql = 1; }`. The whole SQL is assembled by the
+    caller and this wrapper just forwards it.
     """
     stub = connection.get_stub("table_scan", table_pb2_grpc.TableScanServiceStub)
     req = table_pb2.ScanRequest(sql=sql)
@@ -67,14 +68,14 @@ def scan_iter(sql: str):
 
 
 def scan(sql: str) -> list:
-    """Buffered scan：一次性吃完 stream，回 list[dict]。大表请用 scan_iter。"""
+    """Buffered scan: consumes the whole stream and returns list[dict]. Use scan_iter for large tables."""
     return list(scan_iter(sql))
 
 
 # ---------- Table Write ----------
 
 def upsert_rows(table_id: str, rows: list, sync: bool = False, condition=None) -> str:
-    """condition=(column, "if_smaller"|"if_larger") 时走服务端条件 upsert。"""
+    """With condition=(column, "if_smaller"|"if_larger") this uses the server-side conditional upsert."""
     stub = connection.get_stub("table_write", table_pb2_grpc.TableWriteServiceStub)
     req = table_pb2.UpsertRowsRequest(
         table_id=table_id,
@@ -160,7 +161,7 @@ def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
 
 
 def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = False) -> str:
-    """按 bundle（int64 高度区间标识）批量 upsert 多行，不携带单个 Block 元信息。"""
+    """Bulk upsert of many rows per bundle (an int64 height-range identifier), carrying no individual Block metadata."""
     stub = connection.get_stub("block_write", block_pb2_grpc.BlockWriteServiceStub)
     req = block_pb2.UpsertBlockBundleRequest(
         table_id=table_id,
@@ -175,7 +176,7 @@ def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = Fal
 # ---------- Time Read ----------
 
 def get_value(table_id: str, row_id: str, time_at: str) -> dict:
-    """查询某对象在某时间桶时的状态。row_id / time_at 按 proto 是裸 string。"""
+    """Look up an object's state in a given time bucket. Per the proto, row_id / time_at are bare strings."""
     stub = connection.get_stub("time_read", time_pb2_grpc.TimeReadServiceStub)
     req = time_pb2.GetValueRequest(table_id=table_id, row_id=row_id, time_at=time_at)
     resp = stub.GetValue(req)
@@ -186,7 +187,7 @@ def get_value(table_id: str, row_id: str, time_at: str) -> dict:
 # ---------- Time Write ----------
 
 def upsert_time_rows(table_id: str, time_at: str, rows: list, sync: bool = False) -> str:
-    """往某个时间桶内批量 upsert 多行。行内若带 time_at 由服务端忽略。"""
+    """Bulk upsert of many rows into one time bucket. A time_at inside a row is ignored by the server."""
     stub = connection.get_stub("time_write", time_pb2_grpc.TimeWriteServiceStub)
     req = time_pb2.UpsertTimeRowsRequest(
         table_id=table_id,
