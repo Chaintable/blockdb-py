@@ -1,16 +1,17 @@
 """Public operator pipeline API — `filter` / `deduplicate` / `Operator`.
 
-实现在私有模块 `_operator`。这里保留一个**公共** `blockdb.operator` 入口，专门
-为文档与用户代码里的 `from blockdb.operator import filter as op_filter` 这种写法
-提供稳定路径——这两个返回 `Operator` 的便捷函数与包根的 `blockdb.filter`
-（`_column.filter`，返回 condition JSON 字符串）同名但不同义，无法在包根同时导出，
-故仍从 `blockdb.operator` 子模块按需导入。
+The implementation lives in the private module `_operator`. This **public** `blockdb.operator`
+entry point exists to give docs and user code a stable path for
+`from blockdb.operator import filter as op_filter`: these two convenience functions return an
+`Operator` and share their name with `blockdb.filter` at the package root (`_column.filter`,
+which returns a condition JSON string) while meaning something different, so they cannot both be
+exported from the package root and are imported from the `blockdb.operator` submodule instead.
 
     from blockdb import Column
     from blockdb.operator import filter as op_filter, deduplicate as op_dedup
 
     op = op_filter((Column("value") > 0)).deduplicate(Column("tx_id"))
-    op.to_dict()   # → {"relations": [...]}
+    op.to_dict()   # -> {"relations": [...]}
 """
 
 from blockdb._operator import Operator, filter, deduplicate

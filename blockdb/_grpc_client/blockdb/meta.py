@@ -1,16 +1,17 @@
-"""Real 实现：blockDB Meta RPC 封装.
+"""Real implementation: blockDB Meta RPC wrappers.
 
-三个 meta service 同部署在 dev 的 meta ELB 上（见 connection.py 的 _ELBS["meta"]）：
+The three meta services are deployed together behind the dev meta ELB (see _ELBS["meta"] in connection.py):
   TableMetaService  (meta.v1)
   BlockMetaService  (meta.block.v1)
   TimeMetaService   (meta.time.v1)
 
-返回值统一转 Python dict。属于内部进阶接口（建表 / 改 schema / 列表 / 删表），
-对用户 SDK 不暴露——`Table.meta` / `BlockTable.meta` / `TimeTable.meta` 三个 property
-都统一抛 NotImplementedError，需要时只能从这里走。
+Return values are all converted to Python dicts. This is an internal advanced interface (create
+table / change schema / list / drop) and is not exposed to the user SDK -- the `Table.meta` /
+`BlockTable.meta` / `TimeTable.meta` properties all raise NotImplementedError, so this module is
+the only way in.
 """
 
-import blockdb._grpc_client as grpc_client  # noqa: F401  # pb2 path 注入
+import blockdb._grpc_client as grpc_client  # noqa: F401  # injects the pb2 path
 
 import table_meta_pb2  # noqa: E402
 import table_meta_pb2_grpc  # noqa: E402
@@ -62,7 +63,7 @@ def create_table(table_id: str, type: str = "") -> None:
 
 
 def save_table(table_id: str, columns: list = None, indexes: list = None) -> None:
-    """columns / indexes: list[dict]，dict 格式见 _column_to_dict / _index_to_dict."""
+    """columns / indexes: list[dict]; the dict shape is described by _column_to_dict / _index_to_dict."""
     stub = connection.get_stub("table_meta", table_meta_pb2_grpc.TableMetaServiceStub)
     pb_cols = [
         table_meta_pb2.Column(
@@ -99,15 +100,17 @@ def list_table(regex: str = ".*", type: str = "") -> list:
 # ---------- Block Meta ----------
 
 def _block_table_to_dict(t) -> dict:
-    """`start_height` = 该表的起始区块高度：**比它低的高度视为不存在**。
+    """`start_height` = the table's starting block height: **anything below it is considered
+    non-existent**.
 
-    服务端两条写入路径都按它拦（低于 start_height 的块 / 整个区间都在它之下的 bundle
-    一律 QueryRejected），共识高度也从它起算。所以下游算回填起点、判空洞时不能再默认
-    从 0 起——多数表是 0，但不是所有（2026-08-18 实测 `alphacop.st2.eth` = 25723889；
-    这值本身也会变，见下）。
+    Both server-side write paths enforce it (a block below start_height, or a bundle lying entirely
+    below it, is QueryRejected), and consensus heights count from it. So downstream code computing
+    a backfill start or looking for holes must not default to 0 -- most tables are 0, but not all
+    (measured 2026-08-18: `alphacop.st2.eth` = 25723889; the value itself can change too, see below).
 
-    **空表期间可变**：服务端只允许改空表的 start_height（非空表改会被拒），所以别把它
-    当常量长期缓存；一张正在写的表倒是稳定的。
+    **Mutable while the table is empty**: the server only allows changing start_height on an empty
+    table (changing a non-empty one is rejected), so do not cache it as a constant forever; for a
+    table being written it is stable.
     """
     return {
         "id": t.id,
@@ -216,7 +219,7 @@ def create_time_table(table_id: str) -> None:
 
 
 def save_time_table(table_id: str, id_type: str = "") -> None:
-    """id_type: 业务主键的逻辑类型 (STRING / HASH / ADDRESS / TOKENID / TXID / BLOCKID / CHAINID)。"""
+    """id_type: the logical type of the business primary key (STRING / HASH / ADDRESS / TOKENID / TXID / BLOCKID / CHAINID)."""
     stub = connection.get_stub("time_meta", time_meta_pb2_grpc.TimeMetaServiceStub)
     stub.SaveTimeTable(time_meta_pb2.SaveTimeTableRequest(table_id=table_id, id_type=id_type))
 

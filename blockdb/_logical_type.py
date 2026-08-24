@@ -34,12 +34,12 @@ class LogicalType(str, Enum):
     JSON = "JSON"
 
 
-# SQL / DB native type → LogicalType 别名表（lowercase 比较）。
-# server 在 ColumnMeta.logical_type 里既会发 LogicalType 名（"HASH"），
-# 也会发 SQL 原生类型（"varchar(255)" / "INTEGER" / "timestamp(3)"），
-# 这里把后者归一化到前者。
+# SQL / DB native type -> LogicalType alias table (compared lowercase).
+# The server sends both LogicalType names ("HASH") and SQL native types
+# ("varchar(255)" / "INTEGER" / "timestamp(3)") in ColumnMeta.logical_type,
+# and this maps the latter onto the former.
 _SQL_ALIASES = {
-    # 字符串
+    # strings
     "char": LogicalType.STRING,
     "varchar": LogicalType.STRING,
     "text": LogicalType.TEXT,
@@ -50,7 +50,7 @@ _SQL_ALIASES = {
     "binary": LogicalType.STRING,
     "varbinary": LogicalType.STRING,
     "tx_hash": LogicalType.TXID,
-    # 整数
+    # integers
     "int": LogicalType.INT,
     "integer": LogicalType.INT,
     "tinyint": LogicalType.INT,
@@ -58,23 +58,23 @@ _SQL_ALIASES = {
     "mediumint": LogicalType.INT,
     "bigint": LogicalType.INT,
     "long": LogicalType.INT,
-    # 浮点
+    # floats
     "float": LogicalType.FLOAT,
     "double": LogicalType.FLOAT,
     "decimal": LogicalType.FLOAT,
     "numeric": LogicalType.FLOAT,
     "real": LogicalType.FLOAT,
-    # 布尔
+    # booleans
     "bool": LogicalType.BOOLEAN,
     "boolean": LogicalType.BOOLEAN,
-    # 时间
+    # time
     "date": LogicalType.DATE,
     "datetime": LogicalType.TIMESTAMP,
     "timestamp": LogicalType.TIMESTAMP,
     "time": LogicalType.TIMESTAMP,
 }
 
-_PARAMS_RE = re.compile(r"\s*\(.*\)\s*$")  # 剥掉 "varchar(255)" / "timestamp(3)" 的参数
+_PARAMS_RE = re.compile(r"\s*\(.*\)\s*$")  # strips the parameters of "varchar(255)" / "timestamp(3)"
 
 
 def _normalize(logical_type: str) -> "LogicalType | None":
@@ -83,25 +83,26 @@ def _normalize(logical_type: str) -> "LogicalType | None":
     s = logical_type.strip()
     if not s:
         return None
-    # 先按 LogicalType 枚举名（大写）查
+    # try the LogicalType enum names (uppercase) first
     upper = s.upper()
     try:
         return LogicalType(upper)
     except ValueError:
         pass
     base = _PARAMS_RE.sub("", s)
-    # 剥参数后先再试一次枚举名：LIST(STRING) / DICT(STRING,INT) 这类带参数的
-    # 复合类型服务端会原样下发，而 _SQL_ALIASES 里只有 SQL 原生类型（没有
-    # list / dict），只查别名表会漏掉、退回 identity 导致 JSON 不被解析。
+    # After stripping parameters, try the enum names again: parameterised composite types such as
+    # LIST(STRING) / DICT(STRING,INT) are sent verbatim by the server, while _SQL_ALIASES only
+    # holds SQL native types (no list / dict), so checking the alias table alone would miss them
+    # and fall back to identity, leaving the JSON unparsed.
     try:
         return LogicalType(base.upper())
     except ValueError:
         pass
-    # 再按 SQL 别名查（小写）
+    # then try the SQL aliases (lowercase)
     return _SQL_ALIASES.get(base.lower())
 
 
-# ---------- 逐类型转换函数（raw = proto Value oneof 解包出的 str/int/float/bool/bytes） ----------
+# ---------- per-type conversion functions (raw = the str/int/float/bool/bytes unwrapped from the proto Value oneof) ----------
 
 def _restore_identity(raw):
     return raw
@@ -148,7 +149,8 @@ _RESTORERS = {
     LogicalType.INT: _restore_int,
     LogicalType.FLOAT: _restore_float,
     LogicalType.BOOLEAN: _restore_bool,
-    # 时间类型统一直面字符串：TIMESTAMP=RFC3339、DATE='YYYY-MM-DD'，不再还原成 datetime/date。
+    # Time types are strings all the way to the user: TIMESTAMP=RFC3339, DATE='YYYY-MM-DD'; they
+    # are no longer restored to datetime/date.
     LogicalType.DATE: _restore_str,
     LogicalType.TIMESTAMP: _restore_str,
     LogicalType.LIST: _restore_json,
@@ -158,13 +160,15 @@ _RESTORERS = {
 }
 
 
-# 每个 LogicalType 的值在 proto Value 的 oneof 里落在哪个字段。
+# Which proto Value oneof field holds the value of each LogicalType.
 #
-# 读 ResultSet 时用来跳过逐 cell 的 WhichOneof：列类型已经预告了该读哪个字段，直接读就行
-# （见 _serde.resultset_to_rows）。只列「读出来就是最终 Python 类型、restore 是恒等」的那些：
-#   string_value → _restore_str 对 str 是恒等；int_value → _restore_int 对 int 是恒等；
-#   double_value / bool_value 同理。
-# LIST/DICT/OBJECT/JSON 要 json.loads，不是恒等，故意不列 —— 它们照旧走逐 cell 的通路。
+# Used when reading a ResultSet to skip the per-cell WhichOneof: the column type already says
+# which field to read, so it is read directly (see _serde.resultset_to_rows). Only the types
+# whose read value is already the final Python type -- where restore is the identity -- are listed:
+#   string_value -> _restore_str is the identity for str; int_value -> _restore_int is the identity
+#   for int; double_value / bool_value likewise.
+# LIST/DICT/OBJECT/JSON need json.loads and are not the identity, so they are deliberately left
+# out and keep going through the per-cell path.
 _ONEOF_FIELDS = {
     LogicalType.STRING: "string_value",
     LogicalType.HASH: "string_value",
@@ -197,11 +201,12 @@ def _resolve_field_cached(logical_type: str):
 
 
 def resolve_oneof_field(logical_type):
-    """logical_type 字符串 → 该列的值预期落在 proto Value 的哪个 oneof 字段；没有快路径时 None。
+    """logical_type string -> which proto Value oneof field this column's value is expected in;
+    None when there is no fast path.
 
-    返回非 None 只是「预期」，不是保证：服务端真塞进别的字段时，读预期字段会拿到该字段的
-    默认值（""/0/0.0/False，全是假值），调用方据此回退到 WhichOneof 即可，见
-    _serde.resultset_to_rows。
+    A non-None result is only an expectation, not a guarantee: if the server puts the value in a
+    different field, reading the expected one yields that field's default (""/0/0.0/False, all
+    falsy), and the caller can fall back to WhichOneof -- see _serde.resultset_to_rows.
     """
     if not isinstance(logical_type, str):
         return None
@@ -209,10 +214,11 @@ def resolve_oneof_field(logical_type):
 
 
 def resolve_restorer(logical_type):
-    """logical_type 字符串 → 转换函数（未知类型回 identity）。
+    """logical_type string -> the conversion function (identity for unknown types).
 
-    _normalize（enum 构造 + 正则剥参数）按类型字符串只算一次并缓存；
-    ResultSet 反序列化按列 resolve 一次后逐 cell 直接调用，别逐 cell 走 restore_value。
+    _normalize (enum construction + the regex that strips parameters) runs once per type string and
+    is cached; ResultSet deserialisation resolves once per column and then calls it per cell rather
+    than going through restore_value for every cell.
     """
     if not isinstance(logical_type, str):
         return _restore_identity

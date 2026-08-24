@@ -1,62 +1,71 @@
-"""Aligned — 多表高度对齐状态机.
+"""Aligned — the multi-table height alignment state machine.
 
-消费 `Subscribe.listen()` 的 `(table_id, Block)` 流，按高度对齐后对外 yield `Block`。
+It consumes the `(table_id, Block)` stream from `Subscribe.listen()` and yields `Block` values
+aligned by height.
 
-### 语义（规范）
+### Semantics (normative)
 
-核心目标：确保多张表在同一高度下数据都 ready，且该高度已达共识，才输出 block。
+The core goal: only emit a block once every table has data ready at that height and the height
+has reached consensus.
 
-**状态记录**
-- Trigger 表（`loose_align`）：per-table `{height: ready}`（实现为 set[height]）。
-  另存每个 (table, height) 对应的 Block，供 yield 时取用。
-- Depends 表（`strict_align`）：per-table scalar `currentConHeight`（共识高度）。
+**Recorded state**
+- Trigger tables (`loose_align`): per-table `{height: ready}` (implemented as set[height]).
+  The Block behind each (table, height) is stored as well, for use when yielding.
+- Depends tables (`strict_align`): a per-table scalar `currentConHeight` (the consensus height).
 
-**事件触发**
-- 收到 Trigger 表事件（高度 H）：
-  1. 标记 `trigger_ready[table].add(H)`；保存 block。
-  2. 把 H 送到「对齐判定」。
-- 收到 Depends 表事件：
-  1. 查 `<table>._height` 算最新共识高度 `new_con`（见下「共识高度查询」）。
-  2. 对比 `old_con = currentConHeight[table]`：
-     - `new_con ≤ old_con`（无变化或回滚）：只更新内存，不触发判定。
-     - `new_con > old_con`（推进）：算 diff 区间 `(old_con, new_con]`，
-       把区间内**所有 trigger 表标记过 ready 的高度**送到判定；更新内存。
-- 同一张表**两栖**（既在 `loose_align` 又在 `strict_align`）：上面两条**都**执行，
-  顺序是先 trigger（记 ready / 存 block）再 depends（刷水位 + 补判 diff 区间），
-  这样 diff 区间扫候选时能看到刚标上的那个高度。缺哪一条都不对：只当 trigger，
-  这张表的共识水位永远停在 0、Check B 恒假 → 一条都放不出来；只当 depends，
-  则没人产生候选高度、也没有 block 可 yield。
+**Event handling**
+- A trigger table event (height H):
+  1. mark `trigger_ready[table].add(H)` and store the block;
+  2. feed H into the alignment check.
+- A depends table event:
+  1. read `<table>._height` and compute the latest consensus `new_con` (see "Consensus height
+     lookup" below);
+  2. compare with `old_con = currentConHeight[table]`:
+     - `new_con <= old_con` (unchanged or rolled back): only update memory, run no check.
+     - `new_con > old_con` (advanced): compute the diff range `(old_con, new_con]`, feed **every
+       height in it that a trigger table has marked ready** into the check, and update memory.
+- A table with **dual membership** (in both `loose_align` and `strict_align`): **both** branches
+  run, trigger first (record ready / store the block) and depends second (refresh the watermark
+  and re-check the diff range), so scanning the diff range for candidates sees the height just
+  marked. Leaving either out is wrong: as a trigger only, that table's consensus watermark stays
+  at 0 forever and Check B is always false, so nothing is ever emitted; as a depends only, nothing
+  produces candidate heights and there is no block to yield.
 
-`loose_align` 至少要有一张表（候选高度、Check A、yield 的 block 全靠它），
-空的话直接报错，不静默空转。
+`loose_align` needs at least one table (candidate heights, Check A and the yielded block all come
+from it); an empty one raises instead of silently spinning.
 
-**对齐判定（Join）**
-对每个待测高度 H：
-- Check A：所有 trigger 表都在 H 上 ready？
-- Check B：H ≤ 每个 depends 表的 `currentConHeight`？
+**Alignment check (join)**
+For each height H under test:
+- Check A: is every trigger table ready at H?
+- Check B: is H <= every depends table's `currentConHeight`?
 
-两项都满足 → yield trigger 表（取 `loose_align` 第一个）在 H 上的 Block。
-否则跳过，保留状态等下一次事件重试。同一 H 只 yield 一次。
+Both hold -> yield the Block at H from a trigger table (the first entry of `loose_align`).
+Otherwise skip, keeping the state to retry on the next event. Each H is yielded at most once.
 
-**共识高度查询**
-每个 depends 表 `T` 对应一张 L1 子表 `T._height`（注意是下划线 `_height`，
-不是 `.height`）。每行是一段已处理的高度区间（写入侧已合并成极大连续区间）：
+**Consensus height lookup**
+Every depends table `T` has an L1 companion table `T._height` (note the underscore `_height`, not
+`.height`). Each row is a processed height range (the write side already merges them into
+maximal contiguous ranges):
     `{id: <uuid>, block_height_start: int, block_height_end: int}`
-共识高度 = **起始高度最小那行的 `block_height_end`**，即第一个连续区间的右边界
-（不要求从 0 起）。服务端 `order_by block_height_start asc` + `limit=1` 取首行。
+The consensus height is **the `block_height_end` of the row with the smallest start**, i.e. the
+right edge of the first contiguous range (which need not start at 0). The server takes the first
+row with `order_by block_height_start asc` + `limit=1`.
 
-`._height` 一行都没有时（表还没被处理过），共识高度取 `start_height - 1`
-——「一块都没处理，下一块该做的是起点那块」。**不能取 0**：起点不为 0 的表
-（`start_height` 见下），比起点低的高度它永远不会有数据（服务端写入直接拒），
-取 0 就会把这些高度一直卡在 Check B 上等一个永远不来的水位，整条管道静默停住。
+When `._height` has no rows at all (the table has never been processed), the consensus height is
+`start_height - 1` -- "nothing processed yet, so the next block to do is the start block". It
+**must not be 0**: for a table whose start is not 0 (see `start_height` below), heights below the
+start will never hold data (the server rejects such writes outright), and using 0 would keep those
+heights stuck on Check B waiting for a watermark that never comes, silently stalling the whole
+pipeline.
 
-⚠ 派生表如果漏处理中间块（含「空块」没提交 task），coverage 会出现 gap，
-最小起始区间就停在 gap 前——这正是 strict_align 想要的语义：depends 没全 ready
-的高度不放行。所以驱动侧要保证 depends 表**每个块都提交 task**（空块提交空
-task 推进 watermark），coverage 才连续、共识高度才会持续上涨。
+Warning: if a derived table skips blocks in the middle (including "empty blocks" for which no task
+was submitted), its coverage gets a gap and the smallest range stops before it -- which is exactly
+the semantics strict_align wants: heights where depends are not fully ready are held back. So the
+driving side must submit a task for **every block** of a depends table (an empty task for an empty
+block advances the watermark) to keep coverage contiguous and the consensus height rising.
 
-### Phase 3 简化 / TODO
-- 乱序事件 / 跳块 / 回滚后已 yield 的 H 不做补偿。
+### Phase 3 simplifications / TODO
+- Out-of-order events / skipped blocks / heights already yielded before a rollback are not compensated.
 """
 
 from blockdb._table.table import Table
@@ -69,29 +78,35 @@ class Aligned:
         self._strict = [_name_of(t) for t in (strict_align or [])]
         if not self._loose:
             raise ValueError(
-                "Aligned 需要至少一张 loose_align（trigger）表：候选高度、Check A 的逐点"
-                "条件、yield 出去的 block 都来自它。只给 strict_align 会永远不出数据。")
+                "Aligned needs at least one loose_align (trigger) table: the candidate heights, "
+                "Check A's per-height condition and the yielded block all come from it. With only "
+                "strict_align it would never emit anything.")
         self._trigger_ready: dict = {t: set() for t in self._loose}
         self._trigger_blocks: dict = {t: {} for t in self._loose}
-        # depends 表的共识高度。**懒填**（见 `_con_of`），不再一律初始化成 0。
+        # Consensus heights of the depends tables. **Filled lazily** (see `_con_of`) instead of
+        # being initialised to 0.
         self._con_height: dict = {}
         self._yielded: set = set()
 
     def _con_of(self, table_id: str) -> int:
-        """depends 表当前的共识高度；还没收到过它的事件就现查一次（之后缓存在内存里）。
+        """A depends table's current consensus height; looked up on the spot when no event for it
+        has arrived yet (and cached in memory afterwards).
 
-        原来这里是初始化成 **0**，两个毛病：
+        This used to be initialised to **0**, which had two problems:
 
-        1. **起点不为 0 的表会永久卡住**：比起点低的高度它永远不会有数据（服务端写入
-           直接拒），水位却停在 0，这些高度就一直过不了 Check B——表现是管道静默不出数。
-           现在空表的共识是 `start_height - 1`（见 `_query_consensus_height`），语义是
-           「起点之前的高度不归它管，放行；起点及以后的等它」。
-        2. **白等一个事件**：depends 表明明已经处理到很高了，但在收到它的第一个订阅事件
-           之前水位一直算 0，那之前到的 trigger 高度全被压着，直到第一个 depends 事件
-           来了算出 diff 区间才补判。现查一次就没这个空窗。
+        1. **A table whose start is not 0 would stall forever**: heights below the start never hold
+           data (the server rejects such writes), yet the watermark sat at 0, so those heights
+           never passed Check B -- the pipeline silently emitted nothing. Now an empty table's
+           consensus is `start_height - 1` (see `_query_consensus_height`), meaning "heights before
+           the start are none of its business, let them through; wait for it from the start onwards".
+        2. **Waiting for an event needlessly**: a depends table may already have processed a lot,
+           but until its first subscription event arrived the watermark was 0, holding back every
+           trigger height received before that until the first depends event produced a diff range.
+           Looking it up right away removes that window.
 
-        走 `_query_consensus_height` 而不是直接查 start_height：一条路径，空表的兜底
-        逻辑只在那一个地方写；顺带拿到的是真实水位而不是保守值。
+        It goes through `_query_consensus_height` rather than reading start_height directly: one
+        path, with the empty-table fallback written in a single place, and it yields the real
+        watermark instead of a conservative one.
         """
         con = self._con_height.get(table_id)
         if con is None:
@@ -103,29 +118,31 @@ class Aligned:
             yield from self._process(tid, block)
 
     def _process(self, tid: str, block):
-        # 两栖表（同时在 loose 和 strict 里）两支都要走 —— 所以是两个独立 if，不是 if/elif。
-        # 顺序固定：先 loose 标 ready，再 strict 刷水位，这样下面 diff 区间扫候选时能看到
-        # 刚标上的这个高度；反过来会漏判一次，得等下一个事件才补上。
+        # A dual-membership table (in both loose and strict) must take both branches -- hence two
+        # independent ifs rather than if/elif. The order is fixed: loose marks ready first, then
+        # strict refreshes the watermark, so scanning the diff range below sees the height just
+        # marked; the other way round misses one check and has to wait for the next event.
         if tid in self._loose:
             h = block.height
             self._trigger_ready[tid].add(h)
             self._trigger_blocks[tid][h] = block
             yield from self._judge([h])
         if tid in self._strict:
-            # 先取旧水位再查新的：`_con_of` 第一次会自己查一遍（同一张表整个进程就多这
-            # 一次），顺序反了就会拿刚写进去的新值当旧值，diff 区间恒空。
+            # Read the old watermark before querying the new one: `_con_of` looks it up itself the
+            # first time (once per table for the whole process), and reversing the order would take
+            # the freshly written value as the old one, making the diff range always empty.
             old_con = self._con_of(tid)
             new_con = _query_consensus_height(tid)
             self._con_height[tid] = new_con
             if new_con > old_con:
-                # diff 区间 (old_con, new_con]，只测该区间内 trigger 标过 ready 的高度
+                # Diff range (old_con, new_con]: only test heights in it that a trigger marked ready
                 candidates = set()
                 for t in self._loose:
-                    for ready_h in self._trigger_ready[t]:   # 别用 h：两栖表时上面刚用过
+                    for ready_h in self._trigger_ready[t]:   # not h: a dual-membership table just used it above
                         if old_con < ready_h <= new_con:
                             candidates.add(ready_h)
                 yield from self._judge(sorted(candidates))
-        # 未声明的表：忽略
+        # Tables that were not declared are ignored
 
     def _judge(self, heights):
         for h in heights:
@@ -138,11 +155,11 @@ class Aligned:
     def _check_aligned(self, h: int) -> bool:
         if h in self._yielded:
             return False
-        # Check A: 所有 trigger 表在 h 都 ready
+        # Check A: every trigger table is ready at h
         for t in self._loose:
             if h not in self._trigger_ready[t]:
                 return False
-        # Check B: h ≤ 每个 depends 的共识高度
+        # Check B: h <= every depends table's consensus height
         for t in self._strict:
             if h > self._con_of(t):
                 return False
@@ -164,12 +181,14 @@ _start_height_cache: dict = {}
 
 
 def _start_height(table_name: str) -> int:
-    """表的【起始高度】：**比它低的高度按定义不存在**。非 block 表 / 查不到按 0。
+    """A table's [start height]: **anything below it does not exist by definition**. A non-block
+    table, or one that cannot be found, counts as 0.
 
-    服务端三条写入路径都按它拦（低于起点一律 QueryRejected），共识高度也从它起算，
-    所以对齐这边算水位也得认它。
+    All three server-side write paths enforce it (anything below the start is QueryRejected) and
+    consensus heights count from it, so the alignment side has to honour it too.
 
-    进程内缓存：服务端只允许改**空表**的 start_height，一张正在写的表这个值不会动。
+    Cached in-process: the server only allows changing start_height on an **empty** table, so it
+    never moves for a table being written.
     """
     if table_name in _start_height_cache:
         return _start_height_cache[table_name]
@@ -182,7 +201,7 @@ def _start_height(table_name: str) -> int:
     except grpc.RpcError as e:
         if e.code() != grpc.StatusCode.NOT_FOUND:
             raise
-        meta = None      # 不是 block 表 → 没有区块高度这回事
+        meta = None      # not a block table -> there is no such thing as a block height
     bt = (meta or {}).get("block_table") or {}
     h = int(bt.get("start_height") or 0)
     _start_height_cache[table_name] = h
@@ -190,17 +209,18 @@ def _start_height(table_name: str) -> int:
 
 
 def _query_consensus_height(table_name: str) -> int:
-    """读 `<table_name>._height` 区间表，取共识高度。
+    """Read the `<table_name>._height` range table and take the consensus height.
 
-    `._height` 每行是一段已处理的高度区间（写入侧 HeightManager 已把相邻/重叠
-    区间合并成极大连续区间）：
+    Each row of `._height` is a processed height range (the write side's HeightManager already
+    merges adjacent/overlapping ranges into maximal contiguous ones):
         {id: <uuid>, block_height_start: int, block_height_end: int}
-    共识高度 = 起始高度最小那行的 `block_height_end`，即第一个连续区间的右边界
-    （不要求从 0 起）。**无行时返回 `start_height - 1`**（一块都没处理，下一块该做的
-    是起点那块），不是 0——理由见模块 docstring「共识高度查询」。
+    The consensus height is the `block_height_end` of the row with the smallest start, i.e. the
+    right edge of the first contiguous range (which need not start at 0). **With no rows it returns
+    `start_height - 1`** (nothing processed yet, so the next block to do is the start block) rather
+    than 0 -- see "Consensus height lookup" in the module docstring.
 
-    服务端按 `block_height_start asc` 排序后取首行（`limit=1`），不再客户端全量
-    拉取 + 合并。
+    The server sorts by `block_height_start asc` and takes the first row (`limit=1`); the client no
+    longer pulls everything and merges it.
     """
     rows = Table(f"{table_name}._height").filter_rows(
         filters="", order_by="block_height_start asc", limit=1)

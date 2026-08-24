@@ -1,26 +1,33 @@
-"""Real 实现：blockDB BatchWriteService（大批量写：presigned URL 传 S3 + 提交 job）。
+"""Real implementation: blockDB BatchWriteService (bulk writes: presigned URL to S3 + job
+submission).
 
-三步流程（服务端 docs/block-db-design/batch-write-service-design.md）：
-  1. InitWriteJob      → 拿 job_id 和 S3 presigned PUT url（有效期 1h）
-  2. HTTP PUT 上传对象 → 多条 WriteRow 用 protodelim（varint 长度前缀 + 消息体）串成
-                        一个不压缩的对象，**直连 S3，不走 proxy 的 UDS**
-  3. CommitWriteJob    → 通知服务端；导入是异步的，客户端不用等结果，也拿不到结果
+Three steps (server-side docs/block-db-design/batch-write-service-design.md):
+  1. InitWriteJob      -> returns a job_id and an S3 presigned PUT url (valid for 1h)
+  2. HTTP PUT upload   -> many WriteRow messages are strung into one uncompressed object with
+                          protodelim (varint length prefix + message body), sent **straight to S3,
+                          not through the proxy's UDS**
+  3. CommitWriteJob    -> tell the server; the import is asynchronous, so the client neither waits
+                          for nor receives its result
 
-与 upsert_block_bundle 的区别：那条路是行数据经 gRPC 进服务端，受 proxy/gRPC 消息大小
-限制；这条路数据走 S3，gRPC 上只过元信息，适合一次写很多行。
+Difference from upsert_block_bundle: that path sends the row data into the server over gRPC and is
+bounded by proxy/gRPC message size limits; this one sends the data via S3 with only metadata over
+gRPC, which suits writing many rows at once.
 
-服务端限制（现阶段）：目标表必须已有配套的 `<table>._write` job 表（建表时一起建），
-否则 InitWriteJob 报 NOT_FOUND。
+Server-side restriction (for now): the target table must already have a companion `<table>._write`
+job table (created together with the table), otherwise InitWriteJob answers NOT_FOUND.
 
-行格式要求（2026-08-10 实测，不满足则 job 变 failed，且 `_write` 表里不记原因）：
-- 每行自带 `block_height` + `block_id` + `block_timestamp`，服务端不按高度自动补；
-- HASH / TXID 这类列要合法的 32 位 hex（服务端二进制存储，校验 got/want 长度）。
+Row format requirements (measured 2026-08-10; violating them makes the job fail without recording
+a reason in the `_write` table):
+- every row carries `block_height` + `block_id` + `block_timestamp`; the server does not fill them
+  in by height;
+- HASH / TXID columns need valid 32-character hex (the server stores them as binary and checks the
+  got/want length).
 """
 
 import urllib.error
 import urllib.request
 
-import blockdb._grpc_client as grpc_client  # noqa: F401  # 注入 pb2 path
+import blockdb._grpc_client as grpc_client  # noqa: F401  # injects the pb2 path
 
 import common_pb2  # noqa: E402
 import batch_pb2  # noqa: E402
@@ -29,10 +36,12 @@ import batch_pb2_grpc  # noqa: E402
 from blockdb._grpc_client import connection  # noqa: E402
 from blockdb._grpc_client.blockdb import _serde  # noqa: E402
 
-# 单次 PUT 的上传超时（秒）。上传是一次性把整个对象发出去，大批量时给足时间。
+# Upload timeout for a single PUT (seconds). The upload sends the whole object in one go, so give
+# bulk writes plenty of time.
 _UPLOAD_TIMEOUT = 600
 
-# S3 单次 PutObject 上限 5 GiB；超了要走 multipart，本 SDK 不做，直接报错。
+# S3 caps a single PutObject at 5 GiB; beyond that multipart is required, which this SDK does not
+# implement, so it raises instead.
 _MAX_OBJECT_BYTES = 5 * 1024 * 1024 * 1024
 
 
@@ -41,7 +50,7 @@ def _stub():
 
 
 def _varint(n: int) -> bytes:
-    """base-128 varint 编码，与 Go protodelim 的长度前缀同一口径。"""
+    """base-128 varint encoding, the same convention as Go protodelim's length prefix."""
     out = bytearray()
     while n > 0x7F:
         out.append((n & 0x7F) | 0x80)
@@ -51,10 +60,10 @@ def _varint(n: int) -> bytes:
 
 
 def encode_rows(rows):
-    """list[dict]（或任意可迭代）→ (protodelim 字节串, 行数)。
+    """list[dict] (or any iterable) -> (protodelim byte string, row count).
 
-    单个 WriteRow 反复 Clear() 复用，避免每行新建一个 message；rows 可以是
-    generator，只遍历一次。
+    A single WriteRow is Clear()ed and reused instead of allocating a message per row; rows may be
+    a generator and is iterated only once.
     """
     buf = bytearray()
     count = 0
@@ -69,17 +78,18 @@ def encode_rows(rows):
         count += 1
     if len(buf) > _MAX_OBJECT_BYTES:
         raise ValueError(
-            f"batch write 对象 {len(buf)} 字节，超过单次上传上限 "
-            f"{_MAX_OBJECT_BYTES} 字节；请把 rows 拆成多个 job"
+            f"the batch write object is {len(buf)} bytes, above the single-upload limit of "
+            f"{_MAX_OBJECT_BYTES} bytes; split rows into several jobs"
         )
     return bytes(buf), count
 
 
 def upload(data_url: str, payload: bytes) -> None:
-    """把序列化好的对象 PUT 到 presigned url。
+    """PUT the serialised object to the presigned url.
 
-    presigned url 只签了 host，附加请求头不影响签名。失败直接抛：job 留在 prepared，
-    4h 后服务端自己 expire，重试就是重新走一遍 init。
+    The presigned url only signs the host, so extra request headers do not affect the signature. A
+    failure raises: the job stays prepared, the server expires it after 4h, and retrying just means
+    going through init again.
     """
     req = urllib.request.Request(
         data_url,
@@ -90,29 +100,30 @@ def upload(data_url: str, payload: bytes) -> None:
     try:
         with urllib.request.urlopen(req, timeout=_UPLOAD_TIMEOUT) as resp:
             status = resp.status
-    except urllib.error.HTTPError as e:  # S3 的报错正文是 XML，带上便于定位
+    except urllib.error.HTTPError as e:  # S3 error bodies are XML; include them, they help
         body = e.read(4096).decode("utf-8", "replace")
-        raise RuntimeError(f"batch write 上传失败：HTTP {e.code} {body}") from e
+        raise RuntimeError(f"batch write upload failed: HTTP {e.code} {body}") from e
     except urllib.error.URLError as e:
-        raise RuntimeError(f"batch write 上传失败：{e.reason}") from e
+        raise RuntimeError(f"batch write upload failed: {e.reason}") from e
     if not 200 <= status < 300:
-        raise RuntimeError(f"batch write 上传失败：HTTP {status}")
+        raise RuntimeError(f"batch write upload failed: HTTP {status}")
 
 
-# ---------- 三个 RPC ----------
+# ---------- the three RPCs ----------
 
 def init_write_job(table_id: str, bundle=None, condition=None, update_columns=None):
-    """建 job，返回 (job_id, data_url)。
+    """Create a job and return (job_id, data_url).
 
-    bundle 非 None 走 block 表覆盖写策略（block_overwrite）；否则走普通表 upsert
-    策略（normal_upsert，condition 同 upsert_rows 的 (列名, 'if_smaller'|'if_larger')，
-    update_columns 见 batch_upsert_rows）。
+    A non-None bundle uses the block-table overwrite strategy (block_overwrite); otherwise the
+    normal-table upsert strategy (normal_upsert, where condition is the same
+    (column, 'if_smaller'|'if_larger') as in upsert_rows and update_columns is described in
+    batch_upsert_rows).
     """
     req = batch_pb2.InitWriteJobRequest(table_id=table_id)
     if bundle is not None:
         req.block_overwrite.block_bundle = bundle
     else:
-        req.normal_upsert.SetInParent()  # 没 condition / update_columns 也要把 oneof 选中
+        req.normal_upsert.SetInParent()  # the oneof must be selected even without condition / update_columns
         cond = _serde.build_upsert_condition(condition)
         if cond is not None:
             req.normal_upsert.condition.CopyFrom(cond)
@@ -123,7 +134,8 @@ def init_write_job(table_id: str, bundle=None, condition=None, update_columns=No
 
 
 def commit_write_job(table_id: str, job_id: str, row_count: int) -> str:
-    """告诉服务端对象传完了。服务端 headObject 校验对象存在后转 submitted。"""
+    """Tell the server the object has been uploaded. It headObjects the object and moves the job to
+    submitted."""
     req = batch_pb2.CommitWriteJobRequest(
         table_id=table_id,
         job_id=job_id,
@@ -133,18 +145,20 @@ def commit_write_job(table_id: str, job_id: str, row_count: int) -> str:
 
 
 def cancel_write_job(table_id: str, job_id: str) -> str:
-    """幂等取消：只对 submitted 的 job 有效；已终态（succeed/failed/cancelled/
-    expired）返回成功，prepared 会报错（还没提交，等它自己过期即可）。"""
+    """Idempotent cancellation: only meaningful for a submitted job. A terminal one
+    (succeed/failed/cancelled/expired) returns success, while a prepared one raises (it has not been
+    submitted, so just let it expire)."""
     req = batch_pb2.CancelWriteJobRequest(table_id=table_id, job_id=job_id)
     return _stub().CancelWriteJob(req).job_id
 
 
-# ---------- 编排 ----------
+# ---------- orchestration ----------
 
 def batch_upsert_block_bundle(table_id: str, bundle: int, rows) -> str:
-    """init → 上传 → commit 一条龙，返回 job_id。
+    """init -> upload -> commit in one call, returning the job_id.
 
-    先序列化再 init：行数据有问题时不会在服务端留下一个空转的 prepared job。
+    Serialisation happens before init, so bad row data does not leave an idle prepared job on the
+    server.
     """
     payload, row_count = encode_rows(rows)
     job_id, data_url = init_write_job(table_id, bundle=bundle)
@@ -153,11 +167,12 @@ def batch_upsert_block_bundle(table_id: str, bundle: int, rows) -> str:
 
 
 def batch_upsert_rows(table_id: str, rows, condition=None, update_columns=None) -> str:
-    """普通表（L1）的大批量 upsert，同样是 init → 上传 → commit，返回 job_id。
+    """Bulk upsert for a normal (L1) table: again init -> upload -> commit, returning the job_id.
 
-    update_columns 留空时服务端按第一行推断要更新的非 id 列；给了就只更新这些列，
-    此时 rows 里也不能出现这些列之外的列（多带一列 job 会 failed）。condition 的列
-    必须在 update_columns 里（这条是 InitWriteJob 就校验，直接报 InvalidArgument）。
+    When update_columns is empty the server infers the non-id columns to update from the first row;
+    when given, only those columns are updated and rows must then contain no columns beyond them
+    (one extra column fails the job). The condition column must be in update_columns (that one is
+    validated by InitWriteJob itself and raises InvalidArgument straight away).
     """
     payload, row_count = encode_rows(rows)
     job_id, data_url = init_write_job(

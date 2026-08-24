@@ -1,7 +1,7 @@
-"""grpc_client 层的事件数据类.
+"""Event data classes of the grpc_client layer.
 
-上层 blockdb.Subscribe（Phase 2/3）会再包装一层。这里是内部形态，
-不依赖 blockdb 包（grpc_client 是下层，不应向上引用）。
+blockdb.Subscribe above (Phase 2/3) wraps them once more. These are the internal shapes and do
+not depend on the blockdb package (grpc_client is the lower layer and must not reference upwards).
 """
 
 from dataclasses import dataclass

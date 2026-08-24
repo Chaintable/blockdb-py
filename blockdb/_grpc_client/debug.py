@@ -1,16 +1,17 @@
-"""debug 模式开关。开启后，dispatcher 层 4 个写函数（upsert_rows /
-upsert_block / upsert_time_rows / delete_rows）短路真实 RPC，转为把一行 JSON
-写入 env `TABLE_WRITE_FIFO_PATH` 指向的 FIFO（由外部系统创建并消费）。
+"""debug mode switch. When enabled, the four write functions of the dispatcher layer
+(upsert_rows / upsert_block / upsert_time_rows / delete_rows) short-circuit the real RPC and
+instead write one JSON line into the FIFO named by the env var `TABLE_WRITE_FIFO_PATH` (created
+and consumed by an external system).
 
-读取顺序：set_debug(bool) > 环境变量 BLOCKDB_DEBUG=1 > 默认关闭。
+Resolution order: set_debug(bool) > env var BLOCKDB_DEBUG=1 > off (default).
 
-日志格式与 FIFO 写入细节见 blockdb._grpc_client.blockdb._debug_log。
+The log format and the FIFO write details are in blockdb._grpc_client.blockdb._debug_log.
 """
 
 import os
 
 _ENV = "BLOCKDB_DEBUG"
-_runtime_debug = None  # None=未设置；走环境变量
+_runtime_debug = None  # None = unset; fall back to the env var
 
 
 def set_debug(enabled: bool) -> None:

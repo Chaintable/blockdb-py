@@ -1,8 +1,9 @@
-"""Mock 实现：in-memory dict，同时覆盖 L1 + L2 table 操作.
+"""Mock implementation: an in-memory dict covering both L1 and L2 table operations.
 
-一进程一份全局存储，供 Phase 2-5 离线开发使用。
+One global store per process, for offline development in Phases 2-5.
 - L1: storage[table_id][row_id_str] = row_dict
-- L2: 把 block_id 当作 row_id_str，写入同一字典结构（Phase 3 再细分 state / event）
+- L2: block_id is used as row_id_str, written into the same dict structure (state / event are
+      split apart in Phase 3)
 """
 
 import re
@@ -13,7 +14,7 @@ _job_seq = 0
 
 
 def reset():
-    """测试用：清空全局存储。"""
+    """For tests: clear the global store."""
     global _job_seq, _store
     _store = {}
     _job_seq = 0
@@ -55,7 +56,7 @@ def filter_rows(table_id: str, filters: str = "", order_by: str = "",
 
 
 def _table_id_from_sql(sql: str) -> str:
-    """mock 实现：从 SQL 里抠 table_id（仅支持 `FROM \`name\`` 这种最常见形式）."""
+    """Mock implementation: pull the table_id out of the SQL (only the most common ``FROM `name` `` form)."""
     m = re.search(r"FROM\s+`([^`]+)`", sql, re.IGNORECASE)
     if m:
         return m.group(1)
@@ -76,7 +77,8 @@ def scan(sql: str) -> list:
 # ---------- L1 write ----------
 
 def upsert_rows(table_id: str, rows: list, sync: bool = False, condition=None) -> str:
-    # mock 不实现条件 upsert 语义，condition 仅为与真实实现保持签名一致而接收。
+    # The mock does not implement conditional upsert semantics; condition is accepted only to keep
+    # the signature identical to the real implementation.
     bucket = _bucket(table_id)
     for row in rows:
         key = None
@@ -146,15 +148,15 @@ def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = Fal
 # ---------- L2 batch write ----------
 
 def batch_upsert_block_bundle(table_id: str, bundle: int, rows) -> str:
-    """mock 不区分 S3 批量写和普通 bundle 写，落同一份内存存储。"""
+    """The mock does not distinguish an S3 bulk write from a plain bundle write; both land in the same in-memory store."""
     return upsert_block_bundle(table_id, bundle, list(rows))
 
 
 def batch_upsert_rows(table_id: str, rows, condition=None, update_columns=None) -> str:
-    """同上：mock 里 L1 的 S3 批量写就是普通 upsert。"""
+    """Likewise: in the mock, an L1 S3 bulk write is just a plain upsert."""
     return upsert_rows(table_id, list(rows), condition=condition)
 
 
 def cancel_write_job(table_id: str, job_id: str) -> str:
-    """mock 的 job 是同步落库的，没有可取消的中间态；原样返回保持签名。"""
+    """The mock's jobs are written synchronously, so there is no intermediate state to cancel; the id is returned unchanged to keep the signature."""
     return job_id

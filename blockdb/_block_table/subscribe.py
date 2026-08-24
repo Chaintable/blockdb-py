@@ -1,29 +1,32 @@
-"""L2 Subscribe — 订阅 L2 block 事件，对外 yield `(table_id, Block)` 元组.
+"""L2 Subscribe — subscribe to L2 block events and yield `(table_id, Block)` tuples.
 
-用户典型用法：
-    # 单表
+Typical usage:
+    # a single table
     sub = Subscribe(tables=[t])
     for _, block in sub.listen():
         ...
 
-    # 多表：一般交给 Aligned 做对齐，用户不直接消费 sub
+    # several tables: usually handed to Aligned, so users do not consume sub directly
     sub = Subscribe(tables=[t1, t2, t3])
     aligned = Aligned(sub, loose_align=[...], strict_align=[...])
     for block in aligned.listen():
         ...
 
-设计：yield `(table_id, block)` 而非裸 `Block`，因为多表场景需要 table_id
-做对齐判断；`created_at` 作为重连游标是 Subscribe 内部状态，不对外 yield。
+Design: it yields `(table_id, block)` rather than a bare `Block` because the multi-table case
+needs table_id to align; `created_at` is Subscribe's internal reconnect cursor and is not yielded.
 
-**listen() 是长驻的，只有 close()（或消费方关掉生成器）才会结束。** 流断了就重连：
-服务端把流正常收尾（空闲超时、重启、rebalance 都会）和报错断开一样，都只是"这一条
-连接没了"，不代表"没有更多事件了"——早先版本把前者当成正常收尾直接 return，上游一停
-写，整条实时管道就跟着退出，上游恢复也没人再订阅。
+**listen() is long-running and only ends on close() (or when the consumer closes the generator).**
+A broken stream is reconnected: the server ending a stream cleanly (idle timeout, restart,
+rebalance all do) is no different from an error -- both only mean "this connection is gone", not
+"there are no more events". An earlier version treated the former as normal completion and
+returned, so the whole realtime pipeline exited as soon as upstream paused writing, and nobody
+resubscribed when upstream came back.
 
-重连会带上游标，服务端把断流期间的事件回放出来（prod 实测：游标 5 分钟前 → 0.3s
-内收到积压事件）。但服务端的回放窗口只有 1 小时（max_lookback），游标比这更老会被
-直接拒掉，所以重连前会把游标夹到 CURSOR_MAX_AGE_S 以内——夹掉的那一段块会漏，
-靠调用方按高度补洞（见 blockx Pipeline.backfill）。
+Reconnects carry the cursor and the server replays the events from the outage (measured in prod:
+a 5-minute-old cursor delivered the backlog within 0.3s). But the server's replay window is only
+one hour (max_lookback) and an older cursor is rejected outright, so before reconnecting the
+cursor is clamped to CURSOR_MAX_AGE_S -- the clamped-away blocks are missed and the caller fills
+those holes by height (see blockx Pipeline.backfill).
 """
 
 import threading
@@ -33,52 +36,59 @@ from blockdb._grpc_client import blockdb as _client
 from blockdb._block_table.block import Block
 from blockdb._time_str import to_epoch as _to_epoch
 
-RECONNECT_MIN_S = 1          # 首次重连前等多久
-RECONNECT_MAX_S = 30         # 退避上限：一直连不上时最多这么久试一次
-RECONNECT_LOG_INTERVAL_S = 60   # 重连日志最多这么密（服务端频繁收流时别刷屏）
-# 重连游标最多允许多老。服务端对 start_timestamp 有回放窗口（max_lookback，默认 1h），
-# 超了直接 INVALID_ARGUMENT 拒掉。上游停写几小时的话，游标就一直停在最后一条事件上、
-# 越来越老——不夹一下的话，等上游恢复时我们已经连不上了，等于白重连。留足余量取 30min。
+RECONNECT_MIN_S = 1          # how long to wait before the first reconnect
+RECONNECT_MAX_S = 30         # backoff ceiling: the longest gap between attempts when nothing connects
+RECONNECT_LOG_INTERVAL_S = 60   # densest reconnect logging (do not flood when the server ends streams often)
+# How old a reconnect cursor may be. The server has a replay window for start_timestamp
+# (max_lookback, 1h by default) and rejects anything older with INVALID_ARGUMENT. When upstream
+# pauses for hours the cursor stays on the last event and keeps ageing -- without clamping, we
+# could no longer connect by the time upstream recovers, making the reconnect pointless. 30min
+# leaves plenty of margin.
 CURSOR_MAX_AGE_S = 30 * 60
 
 
 class Subscribe:
     def __init__(self, tables=None, start_at=None):
-        """`start_at` = 起始游标，`None` 从最新开始。
+        """`start_at` is the starting cursor; `None` starts from the newest event.
 
-        收两种写法：**时间字符串**（RFC3339 `'2026-08-17T00:00:00Z'` / `+08:00`，
-        或 `'YYYY-MM-DD HH:MM[:SS]'`；不带时区的当 UTC）和 **epoch 秒**（int）。
-        wire 上这个游标是 int64 秒（服务端 `created_at`），所以字符串在这里就换算掉。
-        收字符串是因为用户手里的时间基本都是串——`block.timestamp` 就是 RFC3339；
-        以前只收 int，传串会在 `listen()` 里炸出一句看不懂的
-        `'<' not supported between instances of 'str' and 'int'`。
+        Two spellings are accepted: a **time string** (RFC3339 `'2026-08-17T00:00:00Z'` / `+08:00`,
+        or `'YYYY-MM-DD HH:MM[:SS]'`; without a timezone it is UTC) and **epoch seconds** (int).
+        On the wire this cursor is int64 seconds (the server's `created_at`), so strings are
+        converted here. Strings are accepted because users almost always have time as a string --
+        `block.timestamp` is RFC3339. This used to take an int only, and passing a string blew up
+        inside `listen()` with the cryptic
+        `'<' not supported between instances of 'str' and 'int'`.
         """
         self.tables = tables or []
         self.start_at = _to_epoch(start_at)
-        self._call = None       # 当前底层 gRPC call，close() 靠它叫停阻塞中的 recv
-        self._stop = threading.Event()   # 置位 = 别再重连了（顺带把退避里的等待叫醒）
+        self._call = None       # the current underlying gRPC call; close() uses it to stop a blocked recv
+        self._stop = threading.Event()   # set = stop reconnecting (and wake up anything waiting in backoff)
 
     def close(self):
-        """叫停 listen()：取消当前订阅流，正卡在等事件的迭代随即结束。
+        """Stop listen(): cancel the current subscription stream so an iteration blocked on events
+        ends right away.
 
-        可以从**别的线程**调用（gRPC 允许跨线程 cancel）——这正是它存在的意义：
-        消费方主线程被 `for ... in listen()` 阻塞时，没有别的办法关掉订阅。
+        It may be called from **another thread** (gRPC allows cancelling across threads) -- which is
+        exactly the point: while the consumer's main thread is blocked in `for ... in listen()`,
+        there is no other way to shut the subscription down.
         """
         self._stop.set()
         self._cancel_call()
 
     def _cancel_call(self):
-        """只取消当前这条流，不影响"还要不要继续订"（listen() 收摊时用）。"""
+        """Cancel just this stream, without touching "should we keep subscribing" (used when
+        listen() winds down)."""
         call, self._call = self._call, None
         if call is not None:
             try:
                 call.cancel()
-            except Exception:   # 已经断了/已取消，无所谓
+            except Exception:   # already broken / already cancelled, nothing to do
                 pass
 
     def _table_ids(self):
-        # 去重（保序）：两栖表既是 Aligned 的 trigger 又是 depends，调用方常写成
-        # `loose + strict` 直接传进来，同一张表会出现两次，订两遍只会白收一份重复事件。
+        # Deduplicate (order preserved): a dual-membership table is both an Aligned trigger and a
+        # depends, and callers often pass `loose + strict` straight in, so the same table appears
+        # twice; subscribing twice would only deliver a duplicate copy of each event.
         seen = set()
         ids = []
         for t in self.tables:
@@ -89,63 +99,66 @@ class Subscribe:
         return ids
 
     def listen(self):
-        """长驻 yield `(table_id, Block)`；流断了就退避重连，直到 close()。"""
+        """Long-running yield of `(table_id, Block)`; a broken stream is retried with backoff until close()."""
         start = self.start_at
         table_ids = self._table_ids()
         wait = RECONNECT_MIN_S
         last_log = 0.0
-        muted = 0        # 上次打印之后又悄悄重连了几次（服务端每来一条就收流时会很密）
+        muted = 0        # reconnects that happened quietly since the last log line (very frequent when the server ends a stream per event)
         try:
             while not self._stop.is_set():
-                start = _fresh_enough(start)   # 游标太老服务端会拒（见 CURSOR_MAX_AGE_S）
+                start = _fresh_enough(start)   # too old a cursor is rejected by the server (see CURSOR_MAX_AGE_S)
                 try:
                     for ev in _client.subscribe_l2(table_ids, start,
                                                    self._remember_call):
                         if ev.created_at:
-                            start = ev.created_at   # 重连游标：从最后一条事件之后续
-                        wait = RECONNECT_MIN_S      # 收到事件 = 这条连接是好的，退避归零
+                            start = ev.created_at   # reconnect cursor: resume after the last event
+                        wait = RECONNECT_MIN_S      # an event means this connection is fine, reset the backoff
                         yield ev.table_id, Block.from_block_data(ev.block)
-                    why = "服务端正常结束了订阅流"
-                except Exception as e:   # noqa: BLE001 —— 任何异常都只是"这条连接没了"
+                    why = "the server ended the subscription stream normally"
+                except Exception as e:   # noqa: BLE001 -- any exception only means "this connection is gone"
                     if self._stop.is_set():
-                        break            # 是我们自己 cancel 的，不是故障
+                        break            # we cancelled it ourselves, this is not a fault
                     if start is not None and _rejected_request(e):
-                        # 服务端嫌请求不对，最常见就是游标超出回放窗口。带着同一个游标
-                        # 重试多少次都一样，干脆丢掉游标只听新块（漏的块靠补洞找回）。
+                        # The server rejected the request, most often because the cursor is outside
+                        # the replay window. Retrying with the same cursor changes nothing, so drop
+                        # it and listen to new blocks only (missed blocks are recovered by hole filling).
                         start = None
-                        why = f"服务端拒了这次订阅（{e}）→ 丢掉游标、只听新块"
+                        why = f"the server rejected this subscription ({e}) -> dropping the cursor, listening to new blocks only"
                     else:
-                        why = f"订阅流中断（{type(e).__name__}: {e}）"
+                        why = f"subscription stream broke ({type(e).__name__}: {e})"
                 if self._stop.is_set():
                     break
-                # 打出来：以前这里是静默 continue，连不上时表现为"卡住不动"，没法排查。
-                # 但也别刷屏——最多每 RECONNECT_LOG_INTERVAL_S 打一行，中间的记个数。
+                # Log it: this used to continue silently, so a connection problem looked like a
+                # hang and could not be diagnosed. But do not flood -- at most one line every
+                # RECONNECT_LOG_INTERVAL_S, counting the ones in between.
                 now = time.monotonic()
                 if now - last_log >= RECONNECT_LOG_INTERVAL_S:
-                    more = f"（这之前还重连了 {muted} 次）" if muted else ""
-                    cursor = "带游标续（服务端回放断流期间的事件）" if start is not None \
-                        else "不带游标，只听新块"
-                    print(f"[subscribe] {why} → {wait}s 后重连{more}"
-                          f"（{len(table_ids)} 张表，{cursor}）", flush=True)
+                    more = f" ({muted} more reconnects before this)" if muted else ""
+                    cursor = "with a cursor (the server replays the events from the outage)" if start is not None \
+                        else "without a cursor, listening to new blocks only"
+                    print(f"[subscribe] {why} -> reconnecting in {wait}s{more}"
+                          f" ({len(table_ids)} tables, {cursor})", flush=True)
                     last_log, muted = now, 0
                 else:
                     muted += 1
-                if self._stop.wait(wait):   # 等退避；close() 会立刻把它叫醒
+                if self._stop.wait(wait):   # wait out the backoff; close() wakes this immediately
                     break
                 wait = min(wait * 2, RECONNECT_MAX_S)
         finally:
-            # 消费方 break/close 生成器时，别把底层流漏在那。只取消流、不置 _stop，
-            # 这样同一个 Subscribe 还能再 listen() 一次（close() 过的除外）。
+            # When the consumer breaks out or closes the generator, do not leak the underlying
+            # stream. Only the stream is cancelled and _stop is left alone, so the same Subscribe
+            # can listen() again (unless close() was called).
             self._cancel_call()
 
     def _remember_call(self, call):
         self._call = call
-        if self._stop.is_set():   # close() 和新建流撞上了：补一刀，别留下没人管的流
+        if self._stop.is_set():   # close() raced with creating a new stream: cancel again so none is left unattended
             self._cancel_call()
 
 
 def _fresh_enough(start):
-    """把重连游标夹进服务端的回放窗口内（见 CURSOR_MAX_AGE_S）。None 原样返回。"""
+    """Clamp the reconnect cursor into the server's replay window (see CURSOR_MAX_AGE_S). None passes through."""
     if start is None:
         return None
     floor = int(time.time()) - CURSOR_MAX_AGE_S
@@ -153,9 +166,10 @@ def _fresh_enough(start):
 
 
 def _rejected_request(e) -> bool:
-    """服务端明确说"你这个请求不行"（INVALID_ARGUMENT），而不是连接层面的故障。"""
+    """The server explicitly said "this request is not acceptable" (INVALID_ARGUMENT), as opposed
+    to a connection-level fault."""
     try:
         import grpc
         return isinstance(e, grpc.RpcError) and e.code() == grpc.StatusCode.INVALID_ARGUMENT
-    except Exception:   # 没装 grpc / 拿不到 code：当普通故障处理
+    except Exception:   # grpc not installed / no code available: treat it as an ordinary fault
         return False

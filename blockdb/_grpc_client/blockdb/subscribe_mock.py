@@ -1,7 +1,8 @@
-"""Mock 实现：队列驱动的假 stream（L2 block 事件）.
+"""Mock implementation: a queue-driven fake stream (L2 block events).
 
-测试代码通过 push_l2 喂事件，subscribe_l2 把队列里匹配 table_id 的事件按顺序
-yield 出来。队列空且 _closed=True 即停止，否则每轮 sleep 一小下避免 busy loop。
+Test code feeds events through push_l2, and subscribe_l2 yields the queued events matching a
+table_id in order. It stops when the queue is empty and _closed=True; otherwise it sleeps briefly
+each round to avoid a busy loop.
 """
 
 import time
@@ -21,7 +22,7 @@ def reset():
 
 
 def close():
-    """测试用：标记关闭，生成器看到空队列就退出。"""
+    """For tests: mark it closed so the generator exits once the queue is empty."""
     global _closed
     _closed = True
 
@@ -31,7 +32,8 @@ def push_l2(event: L2Event):
 
 
 class _MockCall:
-    """假 call 对象，只实现 cancel()——和真流一样支持"别的线程叫停"。"""
+    """A fake call object implementing only cancel() -- like a real stream, it supports being
+    stopped from another thread."""
 
     def __init__(self):
         self.cancelled = False

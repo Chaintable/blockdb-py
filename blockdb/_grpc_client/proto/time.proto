@@ -4,8 +4,9 @@ package blockdb.v1;
 
 option go_package = "github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1";
 
-// dev 环境为「合并前」按 service 拆分部署（见 docs/修改endpoint/blockdb dev环境部署.md），
-// 故 service 名沿用 TimeReadService/TimeWriteService。
+// The dev environment is deployed "pre-merge", split per service (see the blockdb dev deployment
+// notes under docs/),
+// so the service names stay TimeReadService/TimeWriteService.
 import "common.proto";
 
 service TimeReadService {

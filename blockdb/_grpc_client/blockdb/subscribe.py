@@ -1,12 +1,13 @@
-"""Real 实现：BlockSubscribeService 的 server-streaming 封装.
+"""Real implementation: a wrapper around BlockSubscribeService's server streaming.
 
-- subscribe_l2 → BlockSubscribeService.Subscribe，yield BlockData 事件
+- subscribe_l2 -> BlockSubscribeService.Subscribe, yielding BlockData events
 
-消息体用 block_pb2.BlockSubscribeRequest / BlockSubscribeEvent。
+The messages are block_pb2.BlockSubscribeRequest / BlockSubscribeEvent.
 
-重连和游标推进在上层 blockdb.Subscribe 里做；这里只负责把底层 call 对象通过
-`on_call` 交出去，好让别的线程能 `cancel()` 掉一个正卡在 recv 上的流
-（gRPC 的 call 允许跨线程 cancel，这是唯一能叫停阻塞迭代的办法）。
+Reconnection and cursor advancement happen in blockdb.Subscribe above; this module only hands the
+underlying call object out through `on_call` so another thread can `cancel()` a stream stuck in
+recv (a gRPC call may be cancelled across threads, which is the only way to stop a blocked
+iteration).
 """
 
 import blockdb._grpc_client as grpc_client  # noqa: F401
@@ -28,7 +29,7 @@ def subscribe_l2(tables, start_at=None, on_call=None):
         req.start_timestamp = start_at
     call = stub.Subscribe(req)
     if on_call is not None:
-        on_call(call)   # 交给调用方保存，用于 cancel（见模块 docstring）
+        on_call(call)   # handed to the caller to keep, for cancelling (see the module docstring)
     for event in call:
         yield L2Event(
             table_id=event.table_id,

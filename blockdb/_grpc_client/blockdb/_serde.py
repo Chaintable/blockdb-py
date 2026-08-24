@@ -5,7 +5,7 @@ ResultSet deserialization uses LogicalType to restore the correct Python type pe
 
 import json as _json
 
-import blockdb._grpc_client as grpc_client  # noqa: F401  # 保证 pb2 path 注入
+import blockdb._grpc_client as grpc_client  # noqa: F401  # makes sure the pb2 path is injected
 
 import common_pb2  # noqa: E402
 
@@ -13,19 +13,20 @@ from blockdb._logical_type import resolve_oneof_field, resolve_restorer
 
 
 def py_to_value(v):
-    """Python 值 → common_pb2.Value（按类型分发到 oneof）。
+    """Python value -> common_pb2.Value (dispatched to the matching oneof by type).
 
-    TIMESTAMP/DATE 列服务端按字符串存取，写入统一直面字符串（TIMESTAMP=RFC3339、
-    DATE='YYYY-MM-DD'），与读路径（restore_value 原样返回字符串）口径一致；不再接受
-    datetime/date（传进来会走到末尾 raise TypeError）。
+    The server stores TIMESTAMP/DATE columns as strings, and writes face strings too
+    (TIMESTAMP=RFC3339, DATE='YYYY-MM-DD'), matching the read path (where restore_value returns the
+    string unchanged); datetime/date are no longer accepted (they fall through to the TypeError at
+    the end).
 
-    LIST/DICT/JSON 列同样按字符串存取：list/dict 在这里 json.dumps 成 JSON
-    字符串后落到 string_value，与读路径 restore_value 的 json.loads 对称
-    （写进去是 list/dict，读回来还是 list/dict）。
+    LIST/DICT/JSON columns are stored as strings as well: a list/dict is json.dumps'ed into a JSON
+    string here and put into string_value, symmetric with the json.loads in restore_value on the
+    read path (write a list/dict, read a list/dict back).
     """
     val = common_pb2.Value()
     if v is None:
-        return val  # 无 oneof 被设置 = null
+        return val  # no oneof set = null
     if isinstance(v, bool):
         val.bool_value = v
     elif isinstance(v, int):
@@ -44,7 +45,7 @@ def py_to_value(v):
 
 
 def value_to_py(val):
-    """common_pb2.Value → Python 值（按 oneof kind 读）。"""
+    """common_pb2.Value -> Python value (read by oneof kind)."""
     kind = val.WhichOneof("kind")
     if kind is None:
         return None
@@ -52,21 +53,25 @@ def value_to_py(val):
 
 
 def resultset_to_rows(rs) -> list:
-    """common_pb2.ResultSet → list[dict]，列名对齐 ColumnMeta.name，类型按 LogicalType 还原。
+    """common_pb2.ResultSet -> list[dict]; column names come from ColumnMeta.name and types are
+    restored per LogicalType.
 
-    大扫描里这里是客户端 CPU 的大头（protobuf 解析本身是 C 干的，只占几个百分点，
-    其余全花在逐 cell 的 Python 上），所以按列把能预先算的都算掉：
+    In large scans this is where most of the client's CPU goes (protobuf parsing itself is done in
+    C and accounts for a few percent, the rest is per-cell Python), so everything that can be
+    computed per column is:
 
-      1. restore 函数、预期 oneof 字段都按列 resolve 一次——logical_type 是列级属性，
-         逐 cell 重算 normalize（enum 构造 + 正则）纯属浪费；
-      2. 列类型已经预告了值落在哪个 oneof 字段（resolve_oneof_field），直接读该字段，
-         省掉每个 cell 一次 WhichOneof + 一次按名字 getattr。
+      1. the restore function and the expected oneof field are resolved once per column --
+         logical_type is a column-level property and recomputing normalize (enum construction +
+         regex) per cell is pure waste;
+      2. the column type already says which oneof field holds the value (resolve_oneof_field), so
+         that field is read directly, saving a WhichOneof plus a getattr by name per cell.
 
-    第 2 条的正确性靠 proto3 的一条性质：oneof 里没被选中的字段读出来必然是默认值
-    （""/0/0.0/False），全是假值。所以读到**真值**就证明预期猜对了、可以直接用（这些
-    字段的 restore 对已经是目标类型的值是恒等）；读到**假值**说明落在 {null、真的 ""/0、
-    服务端塞了别的字段} 三者之一，此时才回到原来那条逐 cell 的通路去分辨。也就是说所有
-    拿不准的情况都还走老逻辑，快路径只吃「猜对且非空」这一种。
+    Point 2 is correct thanks to a proto3 property: an unselected field of a oneof always reads back
+    as its default (""/0/0.0/False), all falsy. So a **truthy** read proves the guess was right and
+    can be used directly (restore is the identity for values already of the target type), while a
+    **falsy** read means one of {null, a genuine ""/0, the server used another field} and only then
+    falls back to the original per-cell path. In other words every uncertain case still takes the
+    old path, and the fast path only covers "guessed right and non-empty".
     """
     col_meta = [
         (c.name, resolve_oneof_field(c.logical_type), resolve_restorer(c.logical_type))
@@ -77,23 +82,23 @@ def resultset_to_rows(rs) -> list:
     for row in rs.rows:
         d = {}
         for i, cell in enumerate(row.values):
-            if i >= n_cols:                  # 列数对不上：多出来的 cell 按位置兜底命名
+            if i >= n_cols:                  # more cells than columns: fall back to positional names
                 d[f"col_{i}"] = value_to_py(cell)
                 continue
             name, field, restore = col_meta[i]
             if field is not None:
                 v = getattr(cell, field)
-                if v:                        # 猜对且非空 → 已是目标类型，restore 是恒等
+                if v:                        # guessed right and non-empty -> already the target type, restore is the identity
                     d[name] = v
                     continue
-            kind = cell.WhichOneof("kind")   # 假值 / 没有快路径 → 老通路
+            kind = cell.WhichOneof("kind")   # falsy / no fast path -> the old path
             d[name] = restore(getattr(cell, kind)) if kind is not None else None
         out.append(d)
     return out
 
 
 def _cond_mode(mode):
-    """'if_smaller'/'if_larger'（或 smaller/larger）→ common_pb2.ConditionalUpdateMode."""
+    """'if_smaller'/'if_larger' (or smaller/larger) -> common_pb2.ConditionalUpdateMode."""
     m = str(mode).lower().lstrip("_")
     table = {
         "if_smaller": common_pb2.ConditionalUpdateMode.UPDATE_IF_SMALLER,
@@ -108,21 +113,23 @@ def _cond_mode(mode):
 
 
 def build_upsert_condition(condition):
-    """(column, mode) → common_pb2.UpsertCondition；condition 为 None 时返回 None。
+    """(column, mode) -> common_pb2.UpsertCondition; returns None when condition is None.
 
-    「条件 upsert」：condition 形如 (column, mode)，mode ∈ {"if_smaller", "if_larger"}：
-    行已存在时，仅当新值的 column 比库里更小/更大才更新（行不存在则正常插入），可用于
-    只增不减的余额/高度等单调写。column 不能是主键 'id'。
+    A "conditional upsert": condition is (column, mode) with mode in {"if_smaller", "if_larger"}.
+    When the row already exists it is only updated if the new value in that column is smaller/larger
+    than the stored one (a missing row is inserted as usual), which suits monotonic writes such as
+    balances or heights. The column must not be the primary key 'id'.
 
-    服务端整批共用同一 condition，故放在「请求级」（UpsertRowsRequest /
-    UpsertBlockRequest / UpsertBlockBundleRequest 的 condition 字段），而非逐行盖在
-    WriteRow 上。返回的 pb 直接挂到请求的 condition 字段即可。
+    The server applies one condition to the whole batch, so it lives at **request level** (the
+    condition field of UpsertRowsRequest / UpsertBlockRequest / UpsertBlockBundleRequest) rather
+    than being stamped onto every WriteRow. The returned pb can be attached to the request's
+    condition field as is.
     """
     if condition is None:
         return None
     cond_col, mode = condition
     if not cond_col or cond_col == "id":
-        raise ValueError("upsert condition column 不能为空，且不能是主键 'id'")
+        raise ValueError("the upsert condition column must not be empty, nor the primary key 'id'")
     cond = common_pb2.UpsertCondition()
     cond.column = cond_col
     cond.mode = _cond_mode(mode)
@@ -130,16 +137,17 @@ def build_upsert_condition(condition):
 
 
 def set_row_fields(wr, row) -> None:
-    """把 dict 写进 `wr.fields`（就地设 oneof，不建临时 Value）。
+    """Write a dict into `wr.fields` (setting the oneof in place, with no temporary Value).
 
-    类型分发逐条对齐 py_to_value（含 bool 必须排在 int 前面——bool 是 int 的子类），
-    唯一的差别是直接设到 map 项上，省掉「新建一个 Value + CopyFrom 整个拷进去」这两步；
-    大批量写时这两步占了一半时间。序列化结果与 py_to_value + CopyFrom 逐字节相同。
+    The type dispatch matches py_to_value case by case (including bool coming before int -- bool
+    subclasses int); the only difference is setting the map entry directly, which saves the two
+    steps of "allocate a Value and CopyFrom the whole thing into place" -- those two took half the
+    time of a bulk write. The serialised result is byte-identical to py_to_value + CopyFrom.
     """
     fields = wr.fields
     for k, v in row.items():
         if v is None:
-            fields[k]  # 只取一次就会建出空 entry = null（没有 oneof 被设置）
+            fields[k]  # a single access creates an empty entry = null (no oneof set)
         elif isinstance(v, bool):
             fields[k].bool_value = v
         elif isinstance(v, int):

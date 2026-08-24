@@ -1,21 +1,23 @@
-"""Debug 模式表写入日志。dispatcher 在 is_debug() 时调用本模块。
+"""Table write logging in debug mode. The dispatcher calls this module when is_debug() is true.
 
-日志通道：env `TABLE_WRITE_FIFO_PATH` 指向的 FIFO 文件（由外部系统创建）。
-本模块只负责写；不创建、不读、不清理。
+Log channel: the FIFO file named by the env var `TABLE_WRITE_FIFO_PATH` (created by an external
+system). This module only writes; it never creates, reads or cleans up.
 
-每次写入一条 JSON 行（结尾 `\\n`）：
-    {"table_id":"tbl_abc","operation":"upsert_rows","rows_count":N,"rows_sample":[<前 10 条>]}
+Each write is one JSON line (ending in `\\n`):
+    {"table_id":"tbl_abc","operation":"upsert_rows","rows_count":N,"rows_sample":[<first 10>]}
 
-operation ∈ {upsert_rows, batch_upsert_rows, upsert_block, upsert_block_bundle,
-batch_upsert_block_bundle, upsert_time_rows, delete_rows}。
+operation is one of {upsert_rows, batch_upsert_rows, upsert_block, upsert_block_bundle,
+batch_upsert_block_bundle, upsert_time_rows, delete_rows}.
 
-行为约定：
-- 首次写入前校验 TABLE_WRITE_FIFO_PATH：未设置 / 路径不存在 / 不是 FIFO → RuntimeError。
-- FIFO 用 O_NONBLOCK | O_WRONLY 打开。无 reader 时 open 返回 ENXIO，跳过本次写、不抛；
-  下次写再试。运行时 EPIPE（reader 中途断）同样跳过、丢弃 fd 等下次重开。
-  目标：SDK 调用绝不因为没人 tail 而 hang 或炸。
-- threading.Lock 保护 fd / 单次 os.write 调用。POSIX 在 ≤ PIPE_BUF (4096B) 时单次
-  write 原子；本进程多线程靠 Lock 串行。跨进程 + 超长行仍可能穿插。
+Behaviour:
+- TABLE_WRITE_FIFO_PATH is validated before the first write: unset / missing path / not a FIFO -> RuntimeError.
+- The FIFO is opened with O_NONBLOCK | O_WRONLY. With no reader, open returns ENXIO and the write
+  is skipped rather than raised, to be retried next time. An EPIPE at runtime (the reader went
+  away) is skipped the same way, discarding the fd so it is reopened next time. The goal: an SDK
+  call must never hang or blow up just because nobody is tailing the FIFO.
+- A threading.Lock protects the fd and each single os.write call. POSIX makes a single write
+  atomic up to PIPE_BUF (4096B); threads in this process are serialised by the Lock. Across
+  processes, and for very long lines, interleaving is still possible.
 """
 
 import datetime as _dt
@@ -26,15 +28,16 @@ import stat
 import threading
 
 _ENV_FIFO_PATH = "TABLE_WRITE_FIFO_PATH"
-_PREVIEW_LIMIT = 10  # rows_sample 字段只放前 10 项
+_PREVIEW_LIMIT = 10  # rows_sample only carries the first 10 items
 
 _lock = threading.Lock()
-_fd = None  # 缓存的 FIFO 写 fd；None 表示未打开或上次写失败需重开
+_fd = None  # cached FIFO write fd; None means not open, or the last write failed and it needs reopening
 
 
 def _json_default(o):
     if isinstance(o, _dt.datetime):
-        # 与全仓时间戳口径一致：datetime → RFC3339 字符串（naive 当 UTC，'+00:00'→'Z'）。
+        # Same timestamp convention as the rest of the repo: datetime -> RFC3339 string (naive is
+        # UTC, '+00:00' -> 'Z').
         if o.tzinfo is None:
             o = o.replace(tzinfo=_dt.timezone.utc)
         s = o.isoformat()
@@ -48,22 +51,23 @@ def _fifo_path() -> str:
     path = os.environ.get(_ENV_FIFO_PATH, "")
     if not path:
         raise RuntimeError(
-            f"debug 模式开启但未设置环境变量 {_ENV_FIFO_PATH}"
+            f"debug mode is on but the env var {_ENV_FIFO_PATH} is not set"
         )
     if not os.path.exists(path):
         raise RuntimeError(
-            f"{_ENV_FIFO_PATH}={path} 指向的路径不存在；FIFO 应由外部系统创建"
+            f"the path {_ENV_FIFO_PATH}={path} points at does not exist; the FIFO should be created by an external system"
         )
     mode = os.stat(path).st_mode
     if not stat.S_ISFIFO(mode):
         raise RuntimeError(
-            f"{_ENV_FIFO_PATH}={path} 不是 FIFO（mkfifo 创建的命名管道）"
+            f"{_ENV_FIFO_PATH}={path} is not a FIFO (a named pipe created with mkfifo)"
         )
     return path
 
 
 def _try_open():
-    """非阻塞打开 FIFO 写端。无 reader (ENXIO) 时返回 None。其它 OSError 抛出。"""
+    """Open the FIFO's write end non-blockingly. Returns None when there is no reader (ENXIO); any
+    other OSError is raised."""
     path = _fifo_path()
     try:
         return os.open(path, os.O_WRONLY | os.O_NONBLOCK)
@@ -74,9 +78,10 @@ def _try_open():
 
 
 def _emit(operation: str, payload: dict) -> str:
-    """序列化 payload 为一行 JSON 写到 FIFO。返回占位 job_id 保持 dispatcher 契约。
+    """Serialise payload into one JSON line and write it to the FIFO. Returns a placeholder job_id
+    to keep the dispatcher's contract.
 
-    operation 字段永远排在 JSON 第一位，便于 tail 时一眼区分操作类型。
+    The operation field always comes first in the JSON, so tailing makes the operation type obvious.
     """
     line = json.dumps(
         {"operation": operation, **payload},
@@ -89,7 +94,7 @@ def _emit(operation: str, payload: dict) -> str:
         if _fd is None:
             _fd = _try_open()
             if _fd is None:
-                return "debug-job"  # 无 reader：丢弃本次
+                return "debug-job"  # no reader: drop this one
         try:
             os.write(_fd, data)
         except OSError as e:
@@ -170,7 +175,7 @@ def log_upsert_time_rows(table_id, rows):
 
 
 def _reset_for_test():
-    """测试用：关闭 fd、清状态。生产代码不要调。"""
+    """For tests: close the fd and clear the state. Not for production code."""
     global _fd
     with _lock:
         if _fd is not None:
