@@ -165,6 +165,15 @@ def log_batch_upsert_rows(table_id, rows):
     })
 
 
+def log_batch_upsert_time_rows(table_id, rows):
+    rows = list(rows or [])
+    return _emit("batch_upsert_time_rows", {
+        "table_id": table_id,
+        "rows_count": len(rows),
+        "rows_sample": rows[:_PREVIEW_LIMIT],
+    })
+
+
 def log_upsert_time_rows(table_id, rows):
     rows = list(rows or [])
     return _emit("upsert_time_rows", {
