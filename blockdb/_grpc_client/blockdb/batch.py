@@ -16,12 +16,17 @@ gRPC, which suits writing many rows at once.
 Server-side restriction (for now): the target table must already have a companion `<table>._write`
 job table (created together with the table), otherwise InitWriteJob answers NOT_FOUND.
 
-Row format requirements (measured 2026-08-10; violating them makes the job fail without recording
-a reason in the `_write` table):
+Block table row format requirements (measured 2026-08-10; violating them makes the job fail without
+recording a reason in the `_write` table):
 - every row carries `block_height` + `block_id` + `block_timestamp`; the server does not fill them
   in by height;
 - HASH / TXID columns need valid 32-character hex (the server stores them as binary and checks the
   got/want length).
+
+Time table row format requirements: exactly the three fixed columns `id` + `time_at` + `value`, all
+non-null, with `time_at` a string. They are checked here in _time_rows rather than left to the
+server, because a time table's `_write` has no error_message column at all: a rejected row turns
+the whole job into a bare `failed` with no reason anywhere.
 """
 
 import urllib.error
@@ -35,6 +40,7 @@ import batch_pb2_grpc  # noqa: E402
 
 from blockdb._grpc_client import connection  # noqa: E402
 from blockdb._grpc_client.blockdb import _serde  # noqa: E402
+from blockdb._time_str import to_rfc3339 as _to_rfc3339  # noqa: E402
 
 # Upload timeout for a single PUT (seconds). The upload sends the whole object in one go, so give
 # bulk writes plenty of time.
@@ -84,6 +90,51 @@ def encode_rows(rows):
     return bytes(buf), count
 
 
+# A time table's schema is fixed, and the server rejects a row that does not carry exactly these
+# three columns.
+_TIME_COLUMNS = ("id", "time_at", "value")
+
+
+def _time_at(value) -> str:
+    """Time table time_at -> RFC3339 'YYYY-MM-DDTHH:MM:SSZ' (sub-second precision kept when given).
+
+    **Deliberately not bucket-aligned** -- no time table path is. The server buckets every point
+    itself (by age: minute buckets within 3 days, hour within 100 days, day beyond) and, when
+    several of a job's points land in the same bucket, keeps the one with the largest *unaligned*
+    time_at. Rounding here would flatten those to one value and make the winner arbitrary.
+    """
+    return _to_rfc3339(value, "time_at")
+
+
+def _time_rows(rows):
+    """Validate time-table rows and yield them normalised, one at a time.
+
+    A generator so a large batch is never materialised twice: encode_rows iterates it once while
+    serialising.
+    """
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise TypeError(f"row {index} must be a dict, got {type(row).__name__}")
+        if set(row) != set(_TIME_COLUMNS):
+            raise ValueError(
+                f"row {index} has columns {sorted(row)}, but a time table row must carry exactly "
+                f"{list(_TIME_COLUMNS)}"
+            )
+        nulls = [column for column in _TIME_COLUMNS if row[column] is None]
+        if nulls:
+            raise ValueError(f"row {index} has null {nulls}; all three columns are required")
+        value = row["value"]
+        if isinstance(value, bool):
+            raise TypeError(f"row {index} value is a bool; a time table value must be a number")
+        try:
+            float(value)
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"row {index} value {value!r} is not a number; the server stores it as a float"
+            ) from None
+        yield {"id": row["id"], "time_at": _time_at(row["time_at"]), "value": value}
+
+
 def upload(data_url: str, payload: bytes) -> None:
     """PUT the serialised object to the presigned url.
 
@@ -111,24 +162,31 @@ def upload(data_url: str, payload: bytes) -> None:
 
 # ---------- the three RPCs ----------
 
-def init_write_job(table_id: str, bundle=None, condition=None, update_columns=None):
+def init_write_job(table_id: str, strategy: str, bundle=None, condition=None, update_columns=None):
     """Create a job and return (job_id, data_url).
 
-    A non-None bundle uses the block-table overwrite strategy (block_overwrite); otherwise the
-    normal-table upsert strategy (normal_upsert, where condition is the same
-    (column, 'if_smaller'|'if_larger') as in upsert_rows and update_columns is described in
-    batch_upsert_rows).
+    strategy names the oneof the job is bound to and has to match the table's type, which the
+    server checks:
+      "block_overwrite" -- a block table, overwriting the whole `bundle`;
+      "normal_upsert"   -- a normal (L1) table, where condition is the same
+                           (column, 'if_smaller'|'if_larger') as in upsert_rows and update_columns
+                           is described in batch_upsert_rows;
+      "time_upsert"     -- a time table; no parameters of its own, the schema being fixed.
     """
     req = batch_pb2.InitWriteJobRequest(table_id=table_id)
-    if bundle is not None:
+    if strategy == "block_overwrite":
         req.block_overwrite.block_bundle = bundle
-    else:
+    elif strategy == "normal_upsert":
         req.normal_upsert.SetInParent()  # the oneof must be selected even without condition / update_columns
         cond = _serde.build_upsert_condition(condition)
         if cond is not None:
             req.normal_upsert.condition.CopyFrom(cond)
         if update_columns:
             req.normal_upsert.update_columns.extend(update_columns)
+    elif strategy == "time_upsert":
+        req.time_upsert.SetInParent()  # an empty message, but the oneof still has to be selected
+    else:
+        raise ValueError(f"unknown batch write strategy: {strategy!r}")
     resp = _stub().InitWriteJob(req)
     return resp.job_id, resp.data_url
 
@@ -161,7 +219,7 @@ def batch_upsert_block_bundle(table_id: str, bundle: int, rows) -> str:
     server.
     """
     payload, row_count = encode_rows(rows)
-    job_id, data_url = init_write_job(table_id, bundle=bundle)
+    job_id, data_url = init_write_job(table_id, "block_overwrite", bundle=bundle)
     upload(data_url, payload)
     return commit_write_job(table_id, job_id, row_count)
 
@@ -176,6 +234,32 @@ def batch_upsert_rows(table_id: str, rows, condition=None, update_columns=None) 
     """
     payload, row_count = encode_rows(rows)
     job_id, data_url = init_write_job(
-        table_id, condition=condition, update_columns=update_columns)
+        table_id, "normal_upsert", condition=condition, update_columns=update_columns)
+    upload(data_url, payload)
+    return commit_write_job(table_id, job_id, row_count)
+
+
+def batch_upsert_time_rows(table_id: str, rows) -> str:
+    """Bulk write for a time table: init -> upload -> commit, returning the job_id.
+
+    Rows are {id, time_at, value} points, validated and normalised by _time_rows before the upload
+    so a bad row raises here instead of failing the whole job silently on the server.
+
+    What the server then does with one job's points, per id (it reads nothing back from the table,
+    so this is decided by the upload alone):
+      - every point is snapped onto a bucket, by age -- minute within 3 days, hour within 100 days,
+        day beyond. Several points in one bucket collapse to the one with the largest time_at, so
+        writing history at a finer resolution than its bucket keeps only the last point per bucket;
+      - among what is left, a point whose successor moved by less than 0.1% is dropped as
+        redundant, and its bucket is deleted from the archive (only inside the 3-day window; older
+        buckets are the offline compactor's business);
+      - the survivors go to the archive, and the newest one also to the main table, which is
+        guarded by GREATEST(time_at): a late job carrying old points cannot move a newer value
+        back.
+    Compaction never spans jobs, so keep one id's time range inside one job -- and out of two
+    concurrent jobs, which the worker does run in parallel for the same table.
+    """
+    payload, row_count = encode_rows(_time_rows(rows))
+    job_id, data_url = init_write_job(table_id, "time_upsert")
     upload(data_url, payload)
     return commit_write_job(table_id, job_id, row_count)
