@@ -15,7 +15,7 @@ except PackageNotFoundError:  # running from a source tree with no install (not 
 
 from blockdb._table import Table
 from blockdb._block_table import BlockTable, Block, Subscribe, Aligned
-from blockdb._time_table import TimeTable, align_time_at
+from blockdb._time_table import TimeTable
 from blockdb._column import Column, filter
 from blockdb._logical_type import LogicalType, restore_value
 from blockdb._operator import Operator
@@ -28,7 +28,6 @@ __all__ = [
     "Subscribe",
     "Aligned",
     "TimeTable",
-    "align_time_at",
     "Column",
     "filter",
     "LogicalType",

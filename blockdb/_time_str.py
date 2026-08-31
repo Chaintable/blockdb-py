@@ -1,9 +1,9 @@
 """The time spellings the SDK accepts -- the single source for the whole repo.
 
 Users always deal with time as strings (a TIMESTAMP column reads back as RFC3339), but the SDK
-needs different internal shapes: time bucket alignment needs a datetime, subscription cursors
-need epoch seconds. So parsing lives here and each caller only does its own conversion step,
-avoiding the "this endpoint accepts RFC3339, that one does not" split.
+needs different internal shapes: time table endpoints want an RFC3339 string, subscription
+cursors need epoch seconds. So parsing lives here and each caller only does its own conversion
+step, avoiding the "this endpoint accepts RFC3339, that one does not" split.
 
 Time is always UTC: strings/datetimes without a timezone are treated as UTC, and ones with a
 timezone are converted to UTC first.
@@ -51,6 +51,18 @@ def parse_time(value, field: str = "time_at") -> _dt.datetime:
         except ValueError:
             continue
     raise ValueError(f"unrecognized {field} format: {value!r}")
+
+
+def to_rfc3339(value, field: str = "time_at") -> str:
+    """Time string / datetime -> RFC3339 'YYYY-MM-DDTHH:MM:SSZ' (sub-second precision kept).
+
+    A pure format conversion: the value is never rounded to a time bucket. Time tables take the
+    point as given and the server decides which bucket it falls into.
+    """
+    dt = parse_time(value, field)
+    if dt.microsecond:
+        return dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def to_epoch(value, field: str = "start_at"):
