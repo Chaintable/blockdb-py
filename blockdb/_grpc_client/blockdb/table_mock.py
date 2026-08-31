@@ -157,6 +157,16 @@ def batch_upsert_rows(table_id: str, rows, condition=None, update_columns=None) 
     return upsert_rows(table_id, list(rows), condition=condition)
 
 
+def batch_upsert_time_rows(table_id: str, rows) -> str:
+    """The mock keeps the points as they were handed over, keyed by id+time_at: none of the
+    server's bucket alignment, dedup or compaction is reproduced here."""
+    bucket = _bucket(table_id)
+    for row in rows:
+        if isinstance(row, dict):
+            bucket[_k(f"{row.get('id')}@{row.get('time_at')}")] = dict(row)
+    return _next_job_id()
+
+
 def cancel_write_job(table_id: str, job_id: str) -> str:
     """The mock's jobs are written synchronously, so there is no intermediate state to cancel; the id is returned unchanged to keep the signature."""
     return job_id

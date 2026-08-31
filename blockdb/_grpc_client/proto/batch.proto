@@ -29,6 +29,11 @@ message NormalTableUpsertStrategy {
   repeated string update_columns = 2;
 }
 
+// A time table's schema is fixed (id, time_at, value), so the strategy has no parameters of its
+// own; it only selects the time write path.
+message TimeTableUpsertStrategy {
+}
+
 message InitWriteJobRequest {
   string table_id = 1;
 
@@ -36,12 +41,17 @@ message InitWriteJobRequest {
   oneof strategy {
     BlockTableOverwriteStrategy block_overwrite = 2;
     NormalTableUpsertStrategy normal_upsert = 3;
+    TimeTableUpsertStrategy time_upsert = 4;
   }
 }
 
 message InitWriteJobResponse {
   string job_id = 1;        // globally unique job ID
   string data_url = 2;      // presigned s3 upload url
+  // Optional presigned URL for the same logical payload stored as one Zstd frame under
+  // write_rows.pb.zst. This SDK does not use it yet and keeps uploading write_rows.pb through
+  // data_url; the field is mirrored so the numbering cannot drift from the server's proto.
+  string zstd_data_url = 3;
 }
 
 // ------------------- step 3 definitions -------------------
