@@ -40,7 +40,7 @@ import batch_pb2_grpc  # noqa: E402
 
 from blockdb._grpc_client import connection  # noqa: E402
 from blockdb._grpc_client.blockdb import _serde  # noqa: E402
-from blockdb._time_str import parse_time as _parse_time  # noqa: E402
+from blockdb._time_str import to_rfc3339 as _to_rfc3339  # noqa: E402
 
 # Upload timeout for a single PUT (seconds). The upload sends the whole object in one go, so give
 # bulk writes plenty of time.
@@ -98,15 +98,12 @@ _TIME_COLUMNS = ("id", "time_at", "value")
 def _time_at(value) -> str:
     """Time table time_at -> RFC3339 'YYYY-MM-DDTHH:MM:SSZ' (sub-second precision kept when given).
 
-    **Deliberately not bucket-aligned**, unlike TimeTable.upsert_time_rows: the server buckets every
-    point itself (by age: minute buckets within 3 days, hour within 100 days, day beyond) and, when
+    **Deliberately not bucket-aligned** -- no time table path is. The server buckets every point
+    itself (by age: minute buckets within 3 days, hour within 100 days, day beyond) and, when
     several of a job's points land in the same bucket, keeps the one with the largest *unaligned*
     time_at. Rounding here would flatten those to one value and make the winner arbitrary.
     """
-    dt = _parse_time(value, "time_at")
-    if dt.microsecond:
-        return dt.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return _to_rfc3339(value, "time_at")
 
 
 def _time_rows(rows):

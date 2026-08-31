@@ -186,19 +186,18 @@ for block in aligned.listen():
 ### 场景 2.3 — 时序状态查询与写入（TimeTable）
 
 **场景描述**
-有些数据是「随物理时间（不是 block）变化的状态」——比如某个地址在某个时刻的余额快照、某个 token 在某分钟的喂价。这种数据用 `TimeTable`，**时间桶固定 60 秒**。
+有些数据是「随物理时间（不是 block）变化的状态」——比如某个地址在某个时刻的余额快照、某个 token 在某分钟的喂价。这种数据用 `TimeTable`。
 
-关键特性：**读和写都按"向后取整到整分钟、秒归零"对齐**。也就是说不管你传 `17:04:35` 还是 `17:04:59`，SDK 都会自动归到 `17:05:00` 这个桶。所以读写口径永远一致。
+关键特性：**时间点想传几点就传几点，不用自己取整**。分桶完全由服务端负责——桶的粗细按数据年龄走（3 天内分钟桶 / 100 天内小时桶 / 更早天桶），读写共用同一套规则，所以口径天然一致。
 
 **示例代码**
 
 ```python
-from blockdb import TimeTable, align_time_at   # align_time_at = 时间桶对齐工具，方便预览
+from blockdb import TimeTable
 
 t = TimeTable("time_table_demo")
 
-# 1) 写：往某个时间桶批量 upsert
-#    这里传 "17:04:35"，SDK 内部自动归到 "17:05:00" 桶
+# 1) 写：把这一批 row 写在某个时刻上（原样传，SDK 不做任何取整）
 job_id = t.upsert_time_rows(
     "2026-05-18 17:04:35",
     [
@@ -208,25 +207,20 @@ job_id = t.upsert_time_rows(
     sync=True,   # True = 等服务端确认写入完成；False = fire-and-forget
 )
 
-# 2) 读：查 row 在该时间桶时的状态（读也按同样规则对齐）
+# 2) 读：查 row 在某个时刻的状态（同样原样传，由服务端定位到对应的桶）
 row = t.get_value("0xabc...", "2026-05-18 17:04:40")
 print(row)
 # -> {"id": "0xabc...", "value": 123.456, "time_at": "2026-05-18T17:05:00Z"}
-#    注意：读回来的 time_at 是 RFC3339 字符串（TIMESTAMP 列统一直面字符串），
-#    可以直接再喂给 align_time_at / get_value / upsert_time_rows。
-
-# 3) 想提前确认会落到哪个桶？用 align_time_at 检查
-print(align_time_at("2026-05-18 17:04:35"))   # -> "2026-05-18T17:05:00Z"
-print(align_time_at("2026-05-18 17:04:00"))   # -> "2026-05-18T17:04:00Z"（已对齐，不进位）
-print(align_time_at("2026-05-18T17:04:59Z"))  # -> "2026-05-18T17:05:00Z"
+#    读回来的 time_at 是服务端落桶后的值，RFC3339 字符串（TIMESTAMP 列统一直面字符串），
+#    可以直接再喂给 get_value / upsert_time_rows。
 ```
 
 **最佳实践提示**
 
-- `time_at` 接受字符串（`YYYY-MM-DD HH:MM[:SS]`、带 `T` 分隔、或 RFC3339 `2026-05-18T17:04:35Z` / `+08:00`）或 `datetime`；对齐后**统一输出 RFC3339**（`2026-05-18T17:05:00Z`），和读回来的 `time_at` 同一形态，可以直接互相传递。带时区的按 UTC 折算后再对齐；不带时区的按 UTC 理解。
+- `time_at` 接受字符串（`YYYY-MM-DD HH:MM[:SS]`、带 `T` 分隔、或 RFC3339 `2026-05-18T17:04:35Z` / `+08:00`）或 `datetime`；SDK 只做格式归一（统一转成 UTC 的 RFC3339 再发出去），**不改动时刻本身**。带时区的按 UTC 折算；不带时区的按 UTC 理解。
 - 如果你的业务时间戳来自 pandas（`pd.Timestamp`），先 `.to_pydatetime()` 一下再传。
-- 不要自己手动 `floor("1min")` 后再传——SDK 自带向后取整，重复对齐反而可能错位。
-- TimeTable 表结构固定为 `{id, time_at, value}`。`upsert_time_rows` 的**行里**若带 `time_at` 会被服务端忽略（桶由方法参数 `time_at` 决定）；要让每行自带时间、一次写跨时间段的数据（回填），用 `batch_upsert_time_rows`。
+- **不要自己 `floor("1min")` / `ceil("1min")` 之后再传**：服务端在同一个桶里留的是**对齐前 `time_at` 最大**的那个点；你先取整，落到同一个桶的几次写就变成同一个时刻，谁胜出不再由真实先后决定。
+- TimeTable 表结构固定为 `{id, time_at, value}`。`upsert_time_rows` 的**行里**若带 `time_at` 会被服务端忽略（时刻由方法参数 `time_at` 决定）；要让每行自带时间、一次写跨时间段的数据（回填），用 `batch_upsert_time_rows`。
 
 ---
 
@@ -298,7 +292,7 @@ job_id = t.batch_upsert_rows(
 > ⚠️ 几个容易踩的坑：
 > - **`HASH` / `TXID` 这类列必须是合法的 32 位 hex**（服务端二进制存储，校验严格）；也因为存的是二进制，`WHERE id IN ('<hex>')` 这种字符串比较查不出来。
 > - **区块表**（`batch_upsert_block_bundle`）每行还要自带 `block_id` + `block_timestamp`，服务端不按 `block_height` 补。
-> - **时间表**（`batch_upsert_time_rows`）每行**只能**有 `id` / `time_at` / `value` 三个字段，且行内 `time_at` **不做**分钟对齐——桶由服务端按数据年龄决定（3 天内分钟 / 100 天内小时 / 更早天），同桶只留 `time_at` 最大的那个点。回填老数据前先看 [API 手册那一节](docs/api_reference.md#timetablebatch_upsert_time_rowsrows)。
+> - **时间表**（`batch_upsert_time_rows`）每行**只能**有 `id` / `time_at` / `value` 三个字段；和其它时间表接口一样，行内 `time_at` 原样发出、**SDK 不取整**——桶由服务端按数据年龄决定（3 天内分钟 / 100 天内小时 / 更早天），同桶只留 `time_at` 最大的那个点。回填老数据前先看 [API 手册那一节](docs/api_reference.md#timetablebatch_upsert_time_rowsrows)。
 > - 时间表单个 job 建议 **100 万点**（服务端是全量进内存的），而且要**按 id 边界拆**——同一个 id 的点别跨 job。
 
 ```python
@@ -456,7 +450,7 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 
 ### TimeTable —— 物理时间维度
 
-按**物理时间**变化的状态序列。时间桶固定 60s，读写都「向后取整、秒归零」对齐，口径一致。表结构固定 `{id, time_at, value}`。历史数据自动压缩（越久远桶越粗：1min→1h→1d；相邻点变化 <0.1% 不重复记录）。
+按**物理时间**变化的状态序列。读写都传原始时刻，分桶由服务端做（SDK 不取整），桶的粗细按数据年龄走：3 天内 1min、100 天内 1h、更早 1d；同一个桶里只留对齐前 `time_at` 最大的那个点，相邻点变化 <0.1% 不重复记录。表结构固定 `{id, time_at, value}`。
 
 ### Reorg 免维护
 
