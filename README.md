@@ -36,7 +36,7 @@ df = pd.DataFrame(rows)
 > - **L1**（`Table`）—— 纯行级表，按主键读写。
 > - **L2**（`BlockTable` / `TimeTable`）—— BlockDB 为**链上数据**定制的业务抽象层，常见命名是 `chaintable.event.eth` / `chaintable.trace.eth` / `token.token_transfer.eth` 这种；要订阅区块流、查 block / event / state 用 `BlockTable`。
 >
-> 每张 L2 表底下都有一组 L1 行级映射子表，所以 `Table` 类**也能**用来读这些子表（例如 `Table(f"{l2_name}._height")`，这是 `Aligned` 内部查共识高度的用法）。
+> 每张 L2 表底下都有一组 L1 行级映射子表，所以 `Table` 类**也能**用来读这些子表（例如 `Table(f"{l2_name}._height")` 看已处理的高度区间）。
 > 所有"查"方法都返回 `dict` / `list[dict]`，可直接喂给 pandas。
 
 ---
@@ -228,7 +228,7 @@ print(row)
 
 ### 写入：`sync=True` vs `sync=False`
 
-`upsert_rows` / `upsert_block` / `upsert_block_bundle` / `upsert_time_rows` / `delete_rows` 都有 `sync` 参数：
+`upsert_rows` / `upsert_block` / `upsert_time_rows` / `delete_rows` 都有 `sync` 参数：
 
 | 模式 | 行为 | 适用场景 | 性能 |
 |------|------|----------|------|
@@ -239,7 +239,7 @@ print(row)
 
 ### 写入：条件 upsert（`condition`）
 
-`upsert_rows` / `upsert_block` / `upsert_block_bundle` 都支持 `condition=(列名, mode)`，`mode ∈ {"if_smaller", "if_larger"}`：
+`upsert_rows` / `upsert_block` 都支持 `condition=(列名, mode)`，`mode ∈ {"if_smaller", "if_larger"}`：
 
 | mode | 语义 |
 |------|------|
@@ -266,7 +266,7 @@ presigned URL **直传 S3**，再通知服务端异步导入，返回 `job_id`�
 | 普通写 | batch 版 |
 |---|---|
 | `Table.upsert_rows(rows)` | `Table.batch_upsert_rows(rows, condition=None, update_columns=None)` |
-| `BlockTable.upsert_block_bundle(bundle, rows)` | `BlockTable.batch_upsert_block_bundle(bundle, rows)` |
+| —（整 bundle 只剩 batch 这一条路，逐块写用 `upsert_block`） | `BlockTable.batch_upsert_block_bundle(bundle, rows)` |
 | `TimeTable.upsert_time_rows(time_at, rows)` | `TimeTable.batch_upsert_time_rows(rows)` |
 
 - **异步**：方法返回只代表「传完 + 提交了」，不代表数据已落库。状态查 `<表名>._write` 表
@@ -347,7 +347,7 @@ rows = [events.get_row(i) for i in ids]
 
 开发调试时，最怕的是脏数据被误写到表里。`debug` 模式给所有**写入操作**加一道开关：
 
-> **开启后，8 个写入函数（`upsert_rows` / `batch_upsert_rows` / `upsert_block` / `upsert_block_bundle` / `batch_upsert_block_bundle` / `upsert_time_rows` / `batch_upsert_time_rows` / `delete_rows`）不会真正落库**，
+> **开启后，7 个写入函数（`upsert_rows` / `batch_upsert_rows` / `upsert_block` / `batch_upsert_block_bundle` / `upsert_time_rows` / `batch_upsert_time_rows` / `delete_rows`）不会真正落库**，
 > 而是把这次写入的"会写什么"序列化成一行 JSON，转发给日志系统展示（日志系统开发中）。
 >
 > 读操作完全不受影响，照常走真实 RPC。
@@ -434,10 +434,10 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 按**区块高度**变化。读取自动注入 `height <= 目标高度`，保证不穿越共识。
 - `get_event` / `get_state`：以 block 为锚点（None=最新）查事件 / 状态快照。
 - `get_block_rows(block)`：取某高度整块所有行。
+- `get_consensus_height()`：这张表的共识高度（从 `start_height` 起每块都处理完了的那个高度）。服务端算，答 `0` = 还没共识。
 - `upsert_block(block, rows)`：按区块**原子**写入。
-- `upsert_block_bundle(bundle, rows)`：按 `bundle`（`int64` 高度区间标识）**原子**写入一批行，不携带单个 `Block` 元信息。
-- `batch_upsert_block_bundle(bundle, rows)`：同样按 bundle 写，但行数据**不走 gRPC**——SDK 直传 S3（服务端签的 presigned url），再通知服务端异步导入，返回 `job_id`；行多到单个 gRPC 消息塞不下时用它。反悔用 `cancel_batch_write_job(job_id)`。前提是目标表已有服务端建好的 `<表名>._write` 表。
-- 两条路的**行格式要求一样**（详见「写入：行太多塞不进 gRPC」一节）：每行自带 `block_height` + `block_id` + `block_timestamp`（服务端不按高度自动补，块元信息可从 `chain.block.<链>` 查），`HASH` / `TXID` 这类列必须是合法的 32 位 hex（服务端二进制存储，校验严格）。batch 那条路不满足会让 job 变 `failed`，且 `_write` 表里不记原因。
+- `batch_upsert_block_bundle(bundle, rows)`：按 `bundle`（`int64` 高度区间标识）**原子**写入一批行，不携带单个 `Block` 元信息。行数据**不走 gRPC**——SDK 直传 S3（服务端签的 presigned url），再通知服务端异步导入，返回 `job_id`。反悔用 `cancel_batch_write_job(job_id)`。前提是目标表已有服务端建好的 `<表名>._write` 表。（旧的走 gRPC 的 `upsert_block_bundle` 服务端已下线，SDK 也已删除。）
+- **行格式要求**（详见「写入：行太多塞不进 gRPC」一节）：每行自带 `block_height` + `block_id` + `block_timestamp`（服务端不按高度自动补，块元信息可从 `chain.block.<链>` 查），`HASH` / `TXID` 这类列必须是合法的 32 位 hex（服务端二进制存储，校验严格）。不满足会让 job 变 `failed`，且 `_write` 表里不记原因。
 - `Block` = `{id, height, timestamp}`，是 L2 对外数据单位。
 
 ### 事件订阅 —— "虚拟智能合约"范式
@@ -446,7 +446,7 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 
 ### Aligned —— 多表高度对齐
 
-状态机：trigger 表（`loose_align`）全部在高度 H ready **且** 每个 depends 表（`strict_align`）共识高度 ≥ H 才放行该 H 的 Block，每个高度只 yield 一次。**共识高度** = `_height` 区间表中**起始高度最小那行的右边界**（`order_by block_height_start asc` + `limit=1`，不要求从 0 起）。
+状态机：trigger 表（`loose_align`）全部在高度 H ready **且** 每个 depends 表（`strict_align`）共识高度 ≥ H 才放行该 H 的 Block，每个高度只 yield 一次。**共识高度**直接问服务端（`BlockTable.get_consensus_height()` / `GetConsensusHeight` rpc），SDK 不再自己扫 `_height` 区间表；服务端答 0 = 还没共识（没处理过，或覆盖没从 `start_height` 起）。
 
 ### TimeTable —— 物理时间维度
 

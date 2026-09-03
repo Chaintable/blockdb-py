@@ -113,6 +113,14 @@ def get_state(table_id: str, state_id, current_block=None) -> dict:
     return _bucket(table_id).get(_k(state_id))
 
 
+def get_consensus_height(table_id: str) -> int:
+    """The mock keeps no `_height` range bookkeeping: it reports the highest block_height written to
+    the table, and 0 when nothing was (the server's "no consensus yet" answer)."""
+    heights = [r.get("block_height") for r in _bucket(table_id).values()
+               if isinstance(r, dict) and r.get("block_height") is not None]
+    return max((int(h) for h in heights), default=0)
+
+
 def get_block_rows(table_id: str, block) -> list:
     block_id = block.id if hasattr(block, "id") else str(block)
     bucket = _bucket(table_id)
@@ -135,7 +143,10 @@ def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
     return _next_job_id()
 
 
-def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = False) -> str:
+# ---------- L2 batch write ----------
+
+def batch_upsert_block_bundle(table_id: str, bundle: int, rows) -> str:
+    """The mock skips the S3 round trip: the rows land straight in the same in-memory store."""
     bucket = _bucket(table_id)
     for row in rows:
         if isinstance(row, dict):
@@ -143,13 +154,6 @@ def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = Fal
             key = _k(row.get("row_id") or row.get("id") or len(bucket))
             bucket[key] = row
     return _next_job_id()
-
-
-# ---------- L2 batch write ----------
-
-def batch_upsert_block_bundle(table_id: str, bundle: int, rows) -> str:
-    """The mock does not distinguish an S3 bulk write from a plain bundle write; both land in the same in-memory store."""
-    return upsert_block_bundle(table_id, bundle, list(rows))
 
 
 def batch_upsert_rows(table_id: str, rows, condition=None, update_columns=None) -> str:

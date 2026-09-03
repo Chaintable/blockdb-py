@@ -12,11 +12,11 @@ import "common.proto";
 service BlockReadService {
   rpc GetEvent(GetEventRequest) returns (GetEventResponse);
   rpc GetState(GetStateRequest) returns (GetStateResponse);
+  rpc GetConsensusHeight(GetConsensusHeightRequest) returns (GetConsensusHeightResponse);
 }
 
 service BlockWriteService {
   rpc UpsertBlock(UpsertBlockRequest) returns (UpsertBlockResponse);
-  rpc UpsertBlockBundle(UpsertBlockBundleRequest) returns (UpsertBlockBundleResponse);
 }
 
 service L2BlockReadService {
@@ -47,6 +47,14 @@ message GetStateResponse {
   ResultSet result = 1;
 }
 
+message GetConsensusHeightRequest {
+  string table_id = 1;
+}
+
+message GetConsensusHeightResponse {
+  int64 consensus_height = 1;
+}
+
 message UpsertBlockRequest {
   string table_id = 1;
   Block block = 2;
@@ -56,18 +64,6 @@ message UpsertBlockRequest {
 }
 
 message UpsertBlockResponse {
-  WriteResult result = 1;
-}
-
-message UpsertBlockBundleRequest {
-  string table_id = 1;
-  int64 bundle = 2;
-  repeated WriteRow rows = 3;
-  optional UpsertCondition condition = 4;
-  optional bool sync = 5;
-}
-
-message UpsertBlockBundleResponse {
   WriteResult result = 1;
 }
 

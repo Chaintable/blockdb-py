@@ -6,8 +6,8 @@ system). This module only writes; it never creates, reads or cleans up.
 Each write is one JSON line (ending in `\\n`):
     {"table_id":"tbl_abc","operation":"upsert_rows","rows_count":N,"rows_sample":[<first 10>]}
 
-operation is one of {upsert_rows, batch_upsert_rows, upsert_block, upsert_block_bundle,
-batch_upsert_block_bundle, upsert_time_rows, delete_rows}.
+operation is one of {upsert_rows, batch_upsert_rows, upsert_block, batch_upsert_block_bundle,
+upsert_time_rows, batch_upsert_time_rows, delete_rows}.
 
 Behaviour:
 - TABLE_WRITE_FIFO_PATH is validated before the first write: unset / missing path / not a FIFO -> RuntimeError.
@@ -131,16 +131,6 @@ def log_upsert_block(table_id, rows):
     rows = list(rows or [])
     return _emit("upsert_block", {
         "table_id": table_id,
-        "rows_count": len(rows),
-        "rows_sample": rows[:_PREVIEW_LIMIT],
-    })
-
-
-def log_upsert_block_bundle(table_id, bundle, rows):
-    rows = list(rows or [])
-    return _emit("upsert_block_bundle", {
-        "table_id": table_id,
-        "bundle": bundle,
         "rows_count": len(rows),
         "rows_sample": rows[:_PREVIEW_LIMIT],
     })
