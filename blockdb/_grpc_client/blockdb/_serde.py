@@ -121,9 +121,8 @@ def build_upsert_condition(condition):
     balances or heights. The column must not be the primary key 'id'.
 
     The server applies one condition to the whole batch, so it lives at **request level** (the
-    condition field of UpsertRowsRequest / UpsertBlockRequest / UpsertBlockBundleRequest) rather
-    than being stamped onto every WriteRow. The returned pb can be attached to the request's
-    condition field as is.
+    condition field of UpsertRowsRequest / UpsertBlockRequest) rather than being stamped onto every
+    WriteRow. The returned pb can be attached to the request's condition field as is.
     """
     if condition is None:
         return None

@@ -44,6 +44,11 @@ class BlockReadServiceStub(object):
                 request_serializer=block__pb2.GetStateRequest.SerializeToString,
                 response_deserializer=block__pb2.GetStateResponse.FromString,
                 _registered_method=True)
+        self.GetConsensusHeight = channel.unary_unary(
+                '/blockdb.v1.BlockReadService/GetConsensusHeight',
+                request_serializer=block__pb2.GetConsensusHeightRequest.SerializeToString,
+                response_deserializer=block__pb2.GetConsensusHeightResponse.FromString,
+                _registered_method=True)
 
 
 class BlockReadServiceServicer(object):
@@ -61,6 +66,12 @@ class BlockReadServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def GetConsensusHeight(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_BlockReadServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -73,6 +84,11 @@ def add_BlockReadServiceServicer_to_server(servicer, server):
                     servicer.GetState,
                     request_deserializer=block__pb2.GetStateRequest.FromString,
                     response_serializer=block__pb2.GetStateResponse.SerializeToString,
+            ),
+            'GetConsensusHeight': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetConsensusHeight,
+                    request_deserializer=block__pb2.GetConsensusHeightRequest.FromString,
+                    response_serializer=block__pb2.GetConsensusHeightResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -139,6 +155,33 @@ class BlockReadService(object):
             metadata,
             _registered_method=True)
 
+    @staticmethod
+    def GetConsensusHeight(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.BlockReadService/GetConsensusHeight',
+            block__pb2.GetConsensusHeightRequest.SerializeToString,
+            block__pb2.GetConsensusHeightResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
 
 class BlockWriteServiceStub(object):
     """Missing associated documentation comment in .proto file."""
@@ -154,23 +197,12 @@ class BlockWriteServiceStub(object):
                 request_serializer=block__pb2.UpsertBlockRequest.SerializeToString,
                 response_deserializer=block__pb2.UpsertBlockResponse.FromString,
                 _registered_method=True)
-        self.UpsertBlockBundle = channel.unary_unary(
-                '/blockdb.v1.BlockWriteService/UpsertBlockBundle',
-                request_serializer=block__pb2.UpsertBlockBundleRequest.SerializeToString,
-                response_deserializer=block__pb2.UpsertBlockBundleResponse.FromString,
-                _registered_method=True)
 
 
 class BlockWriteServiceServicer(object):
     """Missing associated documentation comment in .proto file."""
 
     def UpsertBlock(self, request, context):
-        """Missing associated documentation comment in .proto file."""
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def UpsertBlockBundle(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -183,11 +215,6 @@ def add_BlockWriteServiceServicer_to_server(servicer, server):
                     servicer.UpsertBlock,
                     request_deserializer=block__pb2.UpsertBlockRequest.FromString,
                     response_serializer=block__pb2.UpsertBlockResponse.SerializeToString,
-            ),
-            'UpsertBlockBundle': grpc.unary_unary_rpc_method_handler(
-                    servicer.UpsertBlockBundle,
-                    request_deserializer=block__pb2.UpsertBlockBundleRequest.FromString,
-                    response_serializer=block__pb2.UpsertBlockBundleResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -217,33 +244,6 @@ class BlockWriteService(object):
             '/blockdb.v1.BlockWriteService/UpsertBlock',
             block__pb2.UpsertBlockRequest.SerializeToString,
             block__pb2.UpsertBlockResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def UpsertBlockBundle(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/blockdb.v1.BlockWriteService/UpsertBlockBundle',
-            block__pb2.UpsertBlockBundleRequest.SerializeToString,
-            block__pb2.UpsertBlockBundleResponse.FromString,
             options,
             channel_credentials,
             insecure,

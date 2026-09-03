@@ -29,7 +29,7 @@ def _table():
 
 
 def _batch():
-    """BatchWrite's mock reuses table_mock (an in-memory plain bundle write)."""
+    """BatchWrite's mock reuses table_mock (the rows go straight into the in-memory store)."""
     global _real_batch
     if _mode.is_mock():
         return _mock_table
@@ -107,18 +107,16 @@ def get_block_rows(table_id, block):
     return _table().get_block_rows(table_id, block)
 
 
+def get_consensus_height(table_id):
+    return _table().get_consensus_height(table_id)
+
+
 # ---------- L2 write ----------
 
 def upsert_block(table_id, block, rows, sync=False):
     if _debug.is_debug():
         return _debug_log.log_upsert_block(table_id, rows)
     return _table().upsert_block(table_id, block, rows, sync)
-
-
-def upsert_block_bundle(table_id, bundle, rows, sync=False):
-    if _debug.is_debug():
-        return _debug_log.log_upsert_block_bundle(table_id, bundle, rows)
-    return _table().upsert_block_bundle(table_id, bundle, rows, sync)
 
 
 # ---------- L2 batch write (via S3, see batch.py) ----------

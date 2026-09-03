@@ -43,23 +43,19 @@ Both hold -> yield the Block at H from a trigger table (the first entry of `loos
 Otherwise skip, keeping the state to retry on the next event. Each H is yielded at most once.
 
 **Consensus height lookup**
-Every depends table `T` has an L1 companion table `T._height` (note the underscore `_height`, not
-`.height`). Each row is a processed height range (the write side already merges them into
-maximal contiguous ranges):
-    `{id: <uuid>, block_height_start: int, block_height_end: int}`
-The consensus height is **the `block_height_end` of the row with the smallest start**, i.e. the
-right edge of the first contiguous range (which need not start at 0). The server takes the first
-row with `order_by block_height_start asc` + `limit=1`.
+A depends table's consensus height comes from the server's `GetConsensusHeight` rpc; the SDK does
+not read the `<table>._height` companion table itself any more. Server side it is the right edge of
+the first contiguous processed range, and that range has to start at the table's `start_height` --
+a coverage that does not reach back to the start block means "no consensus yet" and answers **0**.
 
-When `._height` has no rows at all (the table has never been processed), the consensus height is
-`start_height - 1` -- "nothing processed yet, so the next block to do is the start block". It
-**must not be 0**: for a table whose start is not 0 (see `start_height` below), heights below the
-start will never hold data (the server rejects such writes outright), and using 0 would keep those
-heights stuck on Check B waiting for a watermark that never comes, silently stalling the whole
-pipeline.
+The only thing translated here (see `_query_consensus_height`): a 0 answer for a table whose
+`start_height` is not 0 becomes `start_height - 1`. Left at 0 it would be a watermark below every
+real height, and heights under the start -- which never hold data, the server rejects those writes
+outright -- would sit on Check B waiting for a watermark that never comes, silently stalling the
+whole pipeline.
 
 Warning: if a derived table skips blocks in the middle (including "empty blocks" for which no task
-was submitted), its coverage gets a gap and the smallest range stops before it -- which is exactly
+was submitted), its coverage gets a gap and the first range stops before it -- which is exactly
 the semantics strict_align wants: heights where depends are not fully ready are held back. So the
 driving side must submit a task for **every block** of a depends table (an empty task for an empty
 block advances the watermark) to keep coverage contiguous and the consensus height rising.
@@ -68,7 +64,7 @@ block advances the watermark) to keep coverage contiguous and the consensus heig
 - Out-of-order events / skipped blocks / heights already yielded before a rollback are not compensated.
 """
 
-from blockdb._table.table import Table
+from blockdb._grpc_client.blockdb import get_consensus_height
 
 
 class Aligned:
@@ -184,8 +180,8 @@ def _start_height(table_name: str) -> int:
     """A table's [start height]: **anything below it does not exist by definition**. A non-block
     table, or one that cannot be found, counts as 0.
 
-    All three server-side write paths enforce it (anything below the start is QueryRejected) and
-    consensus heights count from it, so the alignment side has to honour it too.
+    The server-side write paths enforce it (anything below the start is QueryRejected) and consensus
+    heights count from it, so the alignment side has to honour it too.
 
     Cached in-process: the server only allows changing start_height on an **empty** table, so it
     never moves for a table being written.
@@ -209,21 +205,19 @@ def _start_height(table_name: str) -> int:
 
 
 def _query_consensus_height(table_name: str) -> int:
-    """Read the `<table_name>._height` range table and take the consensus height.
+    """A depends table's consensus height, from the server's `GetConsensusHeight` rpc.
 
-    Each row of `._height` is a processed height range (the write side's HeightManager already
-    merges adjacent/overlapping ranges into maximal contiguous ones):
-        {id: <uuid>, block_height_start: int, block_height_end: int}
-    The consensus height is the `block_height_end` of the row with the smallest start, i.e. the
-    right edge of the first contiguous range (which need not start at 0). **With no rows it returns
-    `start_height - 1`** (nothing processed yet, so the next block to do is the start block) rather
-    than 0 -- see "Consensus height lookup" in the module docstring.
+    The server does the whole job: it reads `<table_name>._height` (right edge of the first
+    contiguous range) and checks that range really starts at the table's `start_height`. The SDK
+    neither scans `._height` nor merges ranges any more.
 
-    The server sorts by `block_height_start asc` and takes the first row (`limit=1`); the client no
-    longer pulls everything and merges it.
+    One thing is translated here: the server collapses "no consensus yet" -- never processed, or a
+    coverage that does not reach back to the start block -- into **0**. For a table whose start is
+    not 0 that is turned back into `start_height - 1`, i.e. "nothing done from the start block
+    onwards, heights before the start are none of its business"; see "Consensus height lookup" in
+    the module docstring for why 0 would stall the pipeline.
     """
-    rows = Table(f"{table_name}._height").filter_rows(
-        filters="", order_by="block_height_start asc", limit=1)
-    if not rows:
+    con = get_consensus_height(table_name)
+    if con == 0:
         return _start_height(table_name) - 1
-    return int(rows[0].get("block_height_end", 0))
+    return con

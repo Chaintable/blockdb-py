@@ -9,9 +9,9 @@ Three steps (server-side docs/block-db-design/batch-write-service-design.md):
   3. CommitWriteJob    -> tell the server; the import is asynchronous, so the client neither waits
                           for nor receives its result
 
-Difference from upsert_block_bundle: that path sends the row data into the server over gRPC and is
-bounded by proxy/gRPC message size limits; this one sends the data via S3 with only metadata over
-gRPC, which suits writing many rows at once.
+This is the only way to write a whole bundle at once: the gRPC UpsertBlockBundle rpc it replaced
+(row data inside the request, bounded by proxy/gRPC message size limits) has been retired
+server-side.
 
 Server-side restriction (for now): the target table must already have a companion `<table>._write`
 job table (created together with the table), otherwise InitWriteJob answers NOT_FOUND.

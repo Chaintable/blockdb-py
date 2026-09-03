@@ -122,6 +122,19 @@ def get_event(table_id: str, event_id, current_block=None) -> dict:
     return rows[0] if rows else None
 
 
+def get_consensus_height(table_id: str) -> int:
+    """A block table's consensus height, straight from the server.
+
+    The server reads `<table_id>._height` itself and honours the table's start_height: a coverage
+    whose first range starts above start_height (nothing done from the start block onwards) counts
+    as "no consensus" and comes back as 0, same as a table that has never been processed.
+    """
+    stub = connection.get_stub("block_read", block_pb2_grpc.BlockReadServiceStub)
+    req = block_pb2.GetConsensusHeightRequest(table_id=table_id)
+    resp = stub.GetConsensusHeight(req)
+    return int(resp.consensus_height)
+
+
 def get_state(table_id: str, state_id, current_block=None) -> dict:
     stub = connection.get_stub("block_read", block_pb2_grpc.BlockReadServiceStub)
     req = block_pb2.GetStateRequest(
@@ -157,19 +170,6 @@ def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
         sync=sync,
     )
     resp = stub.UpsertBlock(req)
-    return resp.result.job_id
-
-
-def upsert_block_bundle(table_id: str, bundle: int, rows: list, sync: bool = False) -> str:
-    """Bulk upsert of many rows per bundle (an int64 height-range identifier), carrying no individual Block metadata."""
-    stub = connection.get_stub("block_write", block_pb2_grpc.BlockWriteServiceStub)
-    req = block_pb2.UpsertBlockBundleRequest(
-        table_id=table_id,
-        bundle=bundle,
-        rows=_serde.rows_to_writerows(rows),
-        sync=sync,
-    )
-    resp = stub.UpsertBlockBundle(req)
     return resp.result.job_id
 
 
