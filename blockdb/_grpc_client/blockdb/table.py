@@ -20,6 +20,7 @@ import time_pb2  # noqa: E402
 import time_pb2_grpc  # noqa: E402
 
 from blockdb._grpc_client import connection  # noqa: E402
+from blockdb._grpc_client import rate_limit  # noqa: E402
 from blockdb._grpc_client.blockdb import _serde  # noqa: E402
 
 
@@ -39,7 +40,8 @@ def batch_get_rows(table_id: str, row_ids) -> list:
         table_id=table_id,
         row_ids=[_serde.py_to_value(r) for r in row_ids],
     )
-    resp = stub.BatchGetRows(req)
+    # Rate-limited by the proxy (see rate_limit): waits and retries instead of failing the read.
+    resp = rate_limit.call("BatchGetRows", lambda: stub.BatchGetRows(req))
     return _serde.resultset_to_rows(resp.result)
 
 
@@ -83,7 +85,9 @@ def upsert_rows(table_id: str, rows: list, sync: bool = False, condition=None) -
         condition=_serde.build_upsert_condition(condition),
         sync=sync,
     )
-    resp = stub.UpsertRows(req)
+    # Rate-limited by the proxy (see rate_limit); a rejection never reached blockDB, so the retry
+    # is not a second write.
+    resp = rate_limit.call("UpsertRows", lambda: stub.UpsertRows(req))
     return resp.result.job_id
 
 
@@ -169,7 +173,8 @@ def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
         rows=_serde.rows_to_writerows(rows),
         sync=sync,
     )
-    resp = stub.UpsertBlock(req)
+    # Rate-limited by the proxy (see rate_limit); rejected before reaching blockDB, safe to retry.
+    resp = rate_limit.call("UpsertBlock", lambda: stub.UpsertBlock(req))
     return resp.result.job_id
 
 
@@ -195,5 +200,6 @@ def upsert_time_rows(table_id: str, time_at: str, rows: list, sync: bool = False
         rows=_serde.rows_to_writerows(rows),
         sync=sync,
     )
-    resp = stub.UpsertTimeRows(req)
+    # Rate-limited by the proxy (see rate_limit); rejected before reaching blockDB, safe to retry.
+    resp = rate_limit.call("UpsertTimeRows", lambda: stub.UpsertTimeRows(req))
     return resp.result.job_id
