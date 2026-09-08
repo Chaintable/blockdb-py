@@ -44,7 +44,7 @@ df = pd.DataFrame(rows)
 > 区块 / 时刻这类"读哪个时间点"的锚点绑在**表对象**上，不在每次调用里重复传：
 >
 > ```python
-> EventTable(table_id)             # 读最新
+> EventTable(table_id)             # 读最新（= 该表的共识高度）
 > EventTable(table_id, block_id)   # 读该区块那一刻
 > StateTable(table_id, block_id)
 > TimeTable(table_id, time_at)
@@ -447,6 +447,7 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 按**区块高度**变化。读取自动注入 `height <= 目标高度`，保证不穿越共识。建表时定的是 event 还是 state，就用对应的类；用错服务端明确报错。
 
 - `EventTable(id, block_id)` / `StateTable(id, block_id)`：区块锚点绑在表对象上，不传 = 读最新。
+  这里的「最新」是**该表的共识高度**（服务端算），不是「库里最高的那行」——共识高度以上的数据还可能被 reorg 掉，读出来会凭空消失。表还没有共识高度时读会明确报错，而不是给你一个空结果。
 - `get(id)` / `get_many(ids)`：以该区块为锚点查事件 / 状态快照。`get_many` 与入参等长、顺序对应，没查到的位置是 `None`。
 - `get_block_rows(block)`：取某高度整块所有行。它问的往往不是表对象绑的那个块，所以块还是显式传。
 - `get_consensus_height()`：这张表的共识高度（从 `start_height` 起每块都处理完了的那个高度）。服务端算，答 `0` = 还没共识。

@@ -32,7 +32,10 @@ service BlockSubscribeService {
 message GetEventRequest {
   string table_id = 1;
   Value event_id = 2;
+  // Superseded by block_id, and read only when block_id is empty.
   Block current_block = 3;
+  // The block to read at; empty reads the latest state.
+  string block_id = 4;
 }
 
 message GetEventResponse {
@@ -42,7 +45,8 @@ message GetEventResponse {
 message BatchGetEventsRequest {
   string table_id = 1;
   repeated Value event_ids = 2;
-  Block current_block = 3;
+  // The block to read at; empty reads the latest state.
+  string block_id = 3;
 }
 
 message BatchGetEventsResponse {
@@ -56,7 +60,9 @@ message BatchGetEventsResponse {
 message GetStateRequest {
   string table_id = 1;
   Value state_id = 2;
+  // Superseded by block_id; see GetEventRequest.
   Block current_block = 3;
+  string block_id = 4;
 }
 
 message GetStateResponse {
@@ -66,7 +72,8 @@ message GetStateResponse {
 message BatchGetStatesRequest {
   string table_id = 1;
   repeated Value state_ids = 2;
-  Block current_block = 3;
+  // The block to read at; empty reads the latest state.
+  string block_id = 3;
 }
 
 message BatchGetStatesResponse {
@@ -85,10 +92,13 @@ message GetConsensusHeightResponse {
 
 message UpsertBlockRequest {
   string table_id = 1;
+  // Superseded by block_id, and read only when block_id is empty.
   Block block = 2;
   repeated WriteRow rows = 3;
   optional UpsertCondition condition = 4;
   optional bool sync = 5;
+  // The block being written; the server resolves its height and timestamp.
+  string block_id = 8;
 }
 
 message UpsertBlockResponse {
@@ -97,7 +107,9 @@ message UpsertBlockResponse {
 
 message GetBlockRowsRequest {
   string table_id = 1;
+  // Superseded by block_id, and read only when block_id is empty.
   Block block = 2;
+  string block_id = 3;
 }
 
 message GetBlockRowsResponse {

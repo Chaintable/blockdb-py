@@ -11,6 +11,11 @@ Both bind their block at construction:
 
 The block is the table's anchor rather than an argument repeated on every call, so a function
 processing one block builds the table once and reads from it as often as it likes.
+
+Without a block, "latest" means the table's **consensus height**, worked out server-side. It is
+not the highest row in the table: anything above the consensus height may still be rolled back by
+a reorg, so reading from it would hand back data that can disappear. The server already tracks
+that number, which is why the SDK does not look it up and pass it back down.
 """
 
 from blockdb._grpc_client import blockdb as _client

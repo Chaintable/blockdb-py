@@ -11,7 +11,6 @@ and the matching channel is picked by kind.
 
 import blockdb._grpc_client as grpc_client  # noqa: F401  # injects the pb2 path
 
-import common_pb2  # noqa: E402
 import table_pb2  # noqa: E402
 import table_pb2_grpc  # noqa: E402
 import block_pb2  # noqa: E402
@@ -100,23 +99,21 @@ def delete_rows(table_id: str, row_ids) -> str:
 
 # ---------- Block Read ----------
 
-def _block_pb(block) -> "common_pb2.Block":
-    """Anchor -> proto Block.
+def _block_id(block) -> str:
+    """Anchor -> the block id to send.
 
-    A bare block id is the normal case now: the server resolves its height and
-    timestamp. A Block object (what Subscribe yields) is still accepted and sent
-    whole, which saves the server that lookup.
+    The wire takes a plain `block_id` and the server resolves the height and
+    timestamp behind it. A Block object is still accepted -- Subscribe yields
+    them, and get_block_rows takes one -- and contributes only its id, which is
+    all any of these calls ever needed from it.
+
+    An empty string means "no anchor", which reads the latest state.
     """
-    pb = common_pb2.Block()
     if block is None:
-        return pb
+        return ""
     if isinstance(block, str):
-        pb.block_id = block
-        return pb
-    pb.block_id = getattr(block, "id", "") or ""
-    pb.height = getattr(block, "height", 0) or 0
-    pb.timestamp = getattr(block, "timestamp", "") or ""
-    return pb
+        return block
+    return getattr(block, "id", "") or ""
 
 
 def _align(resp, requested: int) -> list:
@@ -150,7 +147,7 @@ def get_event(table_id: str, event_id, current_block=None) -> dict:
     req = block_pb2.GetEventRequest(
         table_id=table_id,
         event_id=_serde.py_to_value(event_id),
-        current_block=_block_pb(current_block),
+        block_id=_block_id(current_block),
     )
     resp = stub.GetEvent(req)
     rows = _serde.resultset_to_rows(resp.result)
@@ -164,7 +161,7 @@ def batch_get_events(table_id: str, event_ids, current_block=None) -> list:
     req = block_pb2.BatchGetEventsRequest(
         table_id=table_id,
         event_ids=[_serde.py_to_value(e) for e in event_ids],
-        current_block=_block_pb(current_block),
+        block_id=_block_id(current_block),
     )
     resp = stub.BatchGetEvents(req)
     return _align(resp, len(event_ids))
@@ -188,7 +185,7 @@ def get_state(table_id: str, state_id, current_block=None) -> dict:
     req = block_pb2.GetStateRequest(
         table_id=table_id,
         state_id=_serde.py_to_value(state_id),
-        current_block=_block_pb(current_block),
+        block_id=_block_id(current_block),
     )
     resp = stub.GetState(req)
     rows = _serde.resultset_to_rows(resp.result)
@@ -202,7 +199,7 @@ def batch_get_states(table_id: str, state_ids, current_block=None) -> list:
     req = block_pb2.BatchGetStatesRequest(
         table_id=table_id,
         state_ids=[_serde.py_to_value(s) for s in state_ids],
-        current_block=_block_pb(current_block),
+        block_id=_block_id(current_block),
     )
     resp = stub.BatchGetStates(req)
     return _align(resp, len(state_ids))
@@ -215,7 +212,7 @@ def get_block_rows(table_id: str, block) -> list:
         "block_blockread",
         block_pb2_grpc.L2BlockReadServiceStub,
     )
-    req = block_pb2.GetBlockRowsRequest(table_id=table_id, block=_block_pb(block))
+    req = block_pb2.GetBlockRowsRequest(table_id=table_id, block_id=_block_id(block))
     resp = stub.GetBlockRows(req)
     return _serde.resultset_to_rows(resp.result)
 
@@ -226,7 +223,7 @@ def upsert_block(table_id: str, block, rows: list) -> str:
     stub = connection.get_stub("block_write", block_pb2_grpc.BlockWriteServiceStub)
     req = block_pb2.UpsertBlockRequest(
         table_id=table_id,
-        block=_block_pb(block),
+        block_id=_block_id(block),
         rows=_serde.rows_to_writerows(rows),
     )
     resp = stub.UpsertBlock(req)
