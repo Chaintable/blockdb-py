@@ -1,23 +1,38 @@
-"""L1 Table — blockDB row-level table.
+"""NormalTable -- blockDB's row-level table.
 
 A thin wrapper: every method delegates to the `grpc_client.blockdb` dispatcher, keeping the
 grpc_client layer unaware of higher-level semantics.
 """
 
+from blockdb._condition import normalize_condition as _normalize_condition
 from blockdb._grpc_client import blockdb as _client
+from blockdb._rows import require_uniform_columns as _require_uniform_columns
 
 
-class Table:
-    def __init__(self, name: str):
-        self.name = name
+class NormalTable:
+    """A plain row table, addressed by its business primary key.
+
+    It carries no anchor: unlike the block and time tables, a row here has one current value
+    rather than a history to read at some point in the past.
+    """
+
+    def __init__(self, table_id: str):
+        self.name = table_id
 
     def __repr__(self):
-        return f"Table({self.name!r})"
+        return f"NormalTable({self.name!r})"
 
-    def get_row(self, row_id):
+    def get(self, row_id):
+        """The row with this primary key, or None."""
         return _client.get_row(self.name, row_id)
 
-    def batch_get_rows(self, row_ids):
+    def get_many(self, row_ids):
+        """One entry per requested id, in the same order; an id with no row is None.
+
+        Aligning by position is what makes `zip(row_ids, table.get_many(row_ids))` work without
+        knowing which column holds the primary key. `get_many([a, b, c])` answers exactly what
+        `[get(a), get(b), get(c)]` would, in one round trip.
+        """
         return _client.batch_get_rows(self.name, row_ids)
 
     def filter_rows(self, filters: str = "", order_by: str = "",
@@ -28,8 +43,8 @@ class Table:
         """Buffered scan: pulls everything at once and returns list[dict]. Use scan_iter for large
         tables.
 
-        The server's ScanRequest now takes one complete SQL statement (proto: `string sql = 1`)
-        that the caller assembles, and this method just forwards it -- `self.name` takes no part in
+        The server's ScanRequest takes one complete SQL statement (proto: `string sql = 1`) that
+        the caller assembles, and this method just forwards it -- `self.name` takes no part in
         building the SQL, so put it in the FROM clause yourself.
         """
         return _client.scan(sql)
@@ -38,40 +53,42 @@ class Table:
         """Streaming scan: a generator yielding row by row."""
         return _client.scan_iter(sql)
 
-    def upsert_rows(self, rows, sync: bool = False, condition=None):
-        """Insert or update rows.
+    def write(self, rows, condition=None) -> bool:
+        """Insert or update rows; True once the server has taken the request.
 
-        With condition=(column, "if_smaller"|"if_larger") this becomes a conditional upsert: when
-        the row already exists it is only updated if the new value in that column is smaller/larger
+        With condition=(column, IF_SMALLER | IF_LARGER) this becomes a conditional write: when the
+        row already exists it is only updated if the new value in that column is smaller/larger
         than the stored one (a missing row is still inserted), which suits monotonic writes such as
         balances or heights. The column must not be the primary key id, and the whole batch shares
         one condition.
-        """
-        return _client.upsert_rows(self.name, rows, sync, condition)
 
-    def batch_upsert_rows(self, rows, condition=None, update_columns=None):
-        """Bulk upsert: the row data is uploaded via S3 and only metadata travels over gRPC;
-        returns a job_id.
+        Anything that goes wrong raises rather than answering False.
+        """
+        _client.upsert_rows(self.name, rows, _normalize_condition(condition))
+        return True
+
+    def batch_write(self, rows, condition=None) -> bool:
+        """Bulk write: the row data is uploaded via S3 and only metadata travels over gRPC.
 
         Use this when there are many rows (more than one gRPC message can hold); for a few rows
-        upsert_rows is more direct. The import runs asynchronously on the server, so this returning
-        does not mean the data is stored and the import result is not available here -- check the
-        `<table>._write` table for status, and use cancel_batch_write_job(job_id) to back out after
-        submitting.
+        write() is more direct.
 
-        When update_columns is empty the server infers the non-id columns to update from the first
-        row; when given, only those columns are updated, and **rows must then contain no columns
-        beyond them** (one extra column fails the job), while the condition column must be in
-        update_columns.
+        **True means the job was submitted, not that the data is stored.** The import runs
+        asynchronously on the server and its result is not available here.
+
+        Every row must carry the same set of columns: the server infers the columns to update from
+        the first row, so a row that carries fewer would silently keep its remaining columns at
+        their stored values, and one that carries more fails the whole job. That is checked here so
+        it surfaces as an error on the spot rather than as a job that quietly did the wrong thing.
         """
-        return _client.batch_upsert_rows(self.name, rows, condition, update_columns)
+        rows = _require_uniform_columns(rows)
+        _client.batch_upsert_rows(self.name, rows, _normalize_condition(condition))
+        return True
 
-    def cancel_batch_write_job(self, job_id):
-        """Cancel a submitted batch write job (idempotent; cancelling a finished import does not roll it back)."""
-        return _client.cancel_batch_write_job(self.name, job_id)
-
-    def delete_rows(self, row_ids, sync: bool = False):
-        return _client.delete_rows(self.name, row_ids, sync)
+    def delete(self, row_ids) -> bool:
+        """Delete rows by primary key; True once the server has taken the request."""
+        _client.delete_rows(self.name, row_ids)
+        return True
 
     @property
     def meta(self):

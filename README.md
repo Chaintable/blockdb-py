@@ -11,33 +11,44 @@
 最常见的动作是：拿到一张表，按主键查一行。
 
 ```python
-from blockdb import Table
+from blockdb import NormalTable
 
-# 1) 构造一个指向具体 table_id 的 L1（行级）表实例
+# 1) 构造一个指向具体 table_id 的普通表实例
 #    table_id 就是数据组日常用的表名，比如 "demo.event_log"
-events = Table("demo.event_log")
+events = NormalTable("demo.event_log")
 
 # 2) 按业务主键快速读取单行；不存在返回 None
-row = events.get_row("evt_001")
+row = events.get("evt_001")
 print(f"Row data: {row}")
 
-# 3) 批量读取多个主键
-rows = events.batch_get_rows(["evt_001", "evt_002", "evt_003"])
-for r in rows:
-    print(r)
+# 3) 批量读取多个主键：返回长度与入参一致、顺序一一对应，没查到的位置是 None
+ids = ["evt_001", "evt_002", "evt_003"]
+for rid, r in zip(ids, events.get_many(ids)):
+    print(rid, r)
 
 # 4) 想直接得到 pandas DataFrame 做后续清洗？一行话搞定
 import pandas as pd
 df = pd.DataFrame(rows)
 ```
 
-> 💡 表分两层：
+> 💡 四种表，两层：
 >
-> - **L1**（`Table`）—— 纯行级表，按主键读写。
-> - **L2**（`BlockTable` / `TimeTable`）—— BlockDB 为**链上数据**定制的业务抽象层，常见命名是 `chaintable.event.eth` / `chaintable.trace.eth` / `token.token_transfer.eth` 这种；要订阅区块流、查 block / event / state 用 `BlockTable`。
+> - **L1**（`NormalTable`）—— 纯行级表，按主键读写。
+> - **L2**（`EventTable` / `StateTable` / `TimeTable`）—— BlockDB 为**链上数据**定制的业务抽象层，常见命名是 `chaintable.event.eth` / `chaintable.trace.eth` / `token.token_transfer.eth` 这种。
+>   区块表按类型分成两个类：`EventTable`（事件，发生即不可变）和 `StateTable`（状态，随高度变化）；建表时定的是哪种就用哪个类，用错服务端会明确报错。
 >
-> 每张 L2 表底下都有一组 L1 行级映射子表，所以 `Table` 类**也能**用来读这些子表（例如 `Table(f"{l2_name}._height")` 看已处理的高度区间）。
+> 每张 L2 表底下都有一组 L1 行级映射子表，所以 `NormalTable` 类**也能**用来读这些子表（例如 `NormalTable(f"{l2_name}._height")` 看已处理的高度区间）。
 > 所有"查"方法都返回 `dict` / `list[dict]`，可直接喂给 pandas。
+
+> 💡 四种表的读接口是同一套：`get(id)` 查一个，`get_many(ids)` 查一批。
+> 区块 / 时刻这类"读哪个时间点"的锚点绑在**表对象**上，不在每次调用里重复传：
+>
+> ```python
+> EventTable(table_id)             # 读最新
+> EventTable(table_id, block_id)   # 读该区块那一刻
+> StateTable(table_id, block_id)
+> TimeTable(table_id, time_at)
+> ```
 
 ---
 
@@ -76,9 +87,9 @@ endpoint 解析优先级（高 → 低）：
 **示例代码**
 
 ```python
-from blockdb import Table, Column, filter
+from blockdb import NormalTable, Column, filter
 
-events = Table("demo.event_log")
+events = NormalTable("demo.event_log")
 
 # 用 Column + filter 拼条件
 # 等价 SQL: WHERE created_at >= 1700000000 AND name IN ('login', 'signup')
@@ -138,12 +149,12 @@ if batch:
 **示例代码**
 
 ```python
-from blockdb import BlockTable, Aligned, Subscribe   # Subscribe = L2 区块订阅
+from blockdb import EventTable, Aligned, Subscribe   # Subscribe = L2 区块订阅
 
 # 1) 准备三张表：一张作为 trigger，两张作为 depends
-trace = BlockTable("chaintable.trace.eth")            # 我要消费的源
-token = BlockTable("token.token_transfer.eth")        # 依赖：token 必须已处理到该高度
-addr  = BlockTable("address.addresses.eth")           # 依赖：addr 必须已处理到该高度
+trace = EventTable("chaintable.trace.eth")            # 我要消费的源
+token = EventTable("token.token_transfer.eth")        # 依赖：token 必须已处理到该高度
+addr  = EventTable("address.addresses.eth")           # 依赖：addr 必须已处理到该高度
 
 # 2) Subscribe 同时订阅这三张表的区块流
 sub = Subscribe(tables=[trace, token, addr])
@@ -195,24 +206,23 @@ for block in aligned.listen():
 ```python
 from blockdb import TimeTable
 
-t = TimeTable("time_table_demo")
-
 # 1) 写：把这一批 row 写在某个时刻上（原样传，SDK 不做任何取整）
-job_id = t.upsert_time_rows(
-    "2026-05-18 17:04:35",
+t = TimeTable("time_table_demo")
+t.write(
     [
         {"id": "0xabc...", "value": 123.456},
         {"id": "0xdef...", "value": 789.012},
     ],
-    sync=True,   # True = 等服务端确认写入完成；False = fire-and-forget
+    "2026-05-18 17:04:35",
 )
 
-# 2) 读：查 row 在某个时刻的状态（同样原样传，由服务端定位到对应的桶）
-row = t.get_value("0xabc...", "2026-05-18 17:04:40")
+# 2) 读：时刻绑在表对象上，读的时候只传 id
+at = TimeTable("time_table_demo", "2026-05-18 17:04:40")
+row = at.get("0xabc...")
 print(row)
 # -> {"id": "0xabc...", "value": 123.456, "time_at": "2026-05-18T17:05:00Z"}
 #    读回来的 time_at 是服务端落桶后的值，RFC3339 字符串（TIMESTAMP 列统一直面字符串），
-#    可以直接再喂给 get_value / upsert_time_rows。
+#    可以直接再喂给 TimeTable(..., time_at) / write(...)。
 ```
 
 **最佳实践提示**
@@ -220,84 +230,83 @@ print(row)
 - `time_at` 接受字符串（`YYYY-MM-DD HH:MM[:SS]`、带 `T` 分隔、或 RFC3339 `2026-05-18T17:04:35Z` / `+08:00`）或 `datetime`；SDK 只做格式归一（统一转成 UTC 的 RFC3339 再发出去），**不改动时刻本身**。带时区的按 UTC 折算；不带时区的按 UTC 理解。
 - 如果你的业务时间戳来自 pandas（`pd.Timestamp`），先 `.to_pydatetime()` 一下再传。
 - **不要自己 `floor("1min")` / `ceil("1min")` 之后再传**：服务端在同一个桶里留的是**对齐前 `time_at` 最大**的那个点；你先取整，落到同一个桶的几次写就变成同一个时刻，谁胜出不再由真实先后决定。
-- TimeTable 表结构固定为 `{id, time_at, value}`。`upsert_time_rows` 的**行里**若带 `time_at` 会被服务端忽略（时刻由方法参数 `time_at` 决定）；要让每行自带时间、一次写跨时间段的数据（回填），用 `batch_upsert_time_rows`。
+- TimeTable 表结构固定为 `{id, time_at, value}`。`write` 的**行里**若带 `time_at` 会被服务端忽略（时刻由方法参数 `time_at` 决定）；要让每行自带时间、一次写跨时间段的数据（回填），用 `batch_write`。
 
 ---
 
 ## 🛠️ 高阶参数与性能调优
 
-### 写入：`sync=True` vs `sync=False`
+### 写入：返回值与错误
 
-`upsert_rows` / `upsert_block` / `upsert_time_rows` / `delete_rows` 都有 `sync` 参数：
+四种表的写接口统一是这三个名字，返回 `True`：
 
-| 模式 | 行为 | 适用场景 | 性能 |
-|------|------|----------|------|
-| `sync=True` | 等服务端确认写入完成再返回 | 强一致性场景：写完立刻要读，或后面有依赖步骤 | 慢（多一次 round-trip） |
-| `sync=False` | fire-and-forget，立即拿 `job_id` 返回 | 大批量回填 / 离线批写入 | 快（吞吐高，写入异步落盘） |
+| 表 | 在线写 | 批量写（走 S3） | 删除 |
+|---|---|---|---|
+| `NormalTable` | `write(rows, condition=None)` | `batch_write(rows, condition=None)` | `delete(row_ids)` |
+| `EventTable` / `StateTable` | `write(rows, block_id)` | `batch_write(rows, bundle_id)` | 不支持 |
+| `TimeTable` | `write(rows, time_at)` | `batch_write(rows)` | 不支持 |
 
-**建议默认**：交互式分析 / 单测 / 关键路径 → `sync=True`；批量回填几十万行 → `sync=False`，全部塞完再做一次小请求确认。
+- **出错一律抛异常**，不会返回 `False`——所以不用写 `if not t.write(...)` 这种判断，正常返回就是服务端已经收下了。
+- **`batch_write` 的 `True` 只表示 job 提交成功，不表示数据已落库**：导入是服务端异步做的，结果不在这个返回值里。要看有没有真落库，去前端的任务页查。
+- 写接口不再有 `sync` 参数，也不再返回 `job_id`。
 
 ### 写入：条件 upsert（`condition`）
 
-`upsert_rows` / `upsert_block` 都支持 `condition=(列名, mode)`，`mode ∈ {"if_smaller", "if_larger"}`：
+`NormalTable.write` / `NormalTable.batch_write` 支持 `condition=(列名, mode)`，mode 用 SDK 常量，不要手写字符串：
 
 | mode | 语义 |
 |------|------|
-| `"if_larger"` | 行已存在时，**仅当新值的该列比库里大**才更新（典型：只增不减的高度 / 累计余额） |
-| `"if_smaller"` | 行已存在时，**仅当新值的该列比库里小**才更新（典型：取最小值 / 最早时间戳） |
+| `IF_LARGER` | 行已存在时，**仅当新值的该列比库里大**才更新（典型：只增不减的高度 / 累计余额） |
+| `IF_SMALLER` | 行已存在时，**仅当新值的该列比库里小**才更新（典型：取最小值 / 最早时间戳） |
 
 - 行**不存在**时照常插入，不受 condition 影响——condition 只约束「已存在行的更新」。
 - 该列**不能是主键 `id`**；整批共用同一 `condition`（服务端按请求级生效，而非逐行）。
 
 ```python
+from blockdb import IF_SMALLER
+
 # 记录地址首次收到该 token 的时间：只保留更早的 time_at，
 # 乱序 / 重放写入下天然幂等（晚到的更大时间戳不会覆盖）
-address_token_received.upsert_rows(
+address_token_received.write(
     [{"id": "xxx", "time_at": 12345}],
-    condition=("time_at", "if_smaller"),
+    condition=("time_at", IF_SMALLER),
 )
 ```
 
 ### 写入：行太多塞不进 gRPC —— batch write（走 S3）
 
-行数多到单个 gRPC 消息装不下时，改用 batch 版本：SDK 把行序列化成一个对象、用服务端签的
-presigned URL **直传 S3**，再通知服务端异步导入，返回 `job_id`。
+行数多到单个 gRPC 消息装不下时，改用 `batch_write`：SDK 把行序列化成一个对象、用服务端签的
+presigned URL **直传 S3**，再通知服务端异步导入。
 
-| 普通写 | batch 版 |
-|---|---|
-| `Table.upsert_rows(rows)` | `Table.batch_upsert_rows(rows, condition=None, update_columns=None)` |
-| —（整 bundle 只剩 batch 这一条路，逐块写用 `upsert_block`） | `BlockTable.batch_upsert_block_bundle(bundle, rows)` |
-| `TimeTable.upsert_time_rows(time_at, rows)` | `TimeTable.batch_upsert_time_rows(rows)` |
-
-- **异步**：方法返回只代表「传完 + 提交了」，不代表数据已落库。状态查 `<表名>._write` 表
-  （`status` ∈ prepared / submitted / running / succeed / failed / cancelled / expired）；
-  普通表的 `_write` 还有 `error_message` 列。反悔用 `cancel_batch_write_job(job_id)`。
+- **异步**：方法返回只代表「传完 + 提交了」，不代表数据已落库。要看真实状态去前端的任务页查。
 - **前提**：目标表要有服务端建好的 `<表名>._write` 表（建表时一起建）。
 - **上传直连 S3**，不经 proxy，单个对象上限 5 GiB，超了自己拆多个 job。
+- **一批里每行的字段必须完全一致**——服务端是按**第一行**推断要更新哪些列的：少带一列会让那列悄悄保持库里的旧值，多带一列整个 job 直接 failed。SDK 在上传前就会挡下来，不用等 job 挂了再回头查。
 
 ```python
-t = Table("demo.balances")
+from blockdb import NormalTable, IF_LARGER
 
-# 最简：整行覆盖（服务端按第一行推断要更新的列）
-job_id = t.batch_upsert_rows(rows)
+t = NormalTable("demo.balances")
 
-# 只更新某几列 + 条件写：注意 rows 里也只能带这些列，多带一列 job 会 failed
-job_id = t.batch_upsert_rows(
+# 整批同样的字段，服务端按第一行推断要更新的列
+t.batch_write(rows)
+
+# 条件写
+t.batch_write(
     [{"id": h, "amount": 50} for h in ids],
-    condition=("amount", "if_larger"),
-    update_columns=["amount"],
+    condition=("amount", IF_LARGER),
 )
 ```
 
 > ⚠️ 几个容易踩的坑：
 > - **`HASH` / `TXID` 这类列必须是合法的 32 位 hex**（服务端二进制存储，校验严格）；也因为存的是二进制，`WHERE id IN ('<hex>')` 这种字符串比较查不出来。
-> - **区块表**（`batch_upsert_block_bundle`）每行还要自带 `block_id` + `block_timestamp`，服务端不按 `block_height` 补。
-> - **时间表**（`batch_upsert_time_rows`）每行**只能**有 `id` / `time_at` / `value` 三个字段；和其它时间表接口一样，行内 `time_at` 原样发出、**SDK 不取整**——桶由服务端按数据年龄决定（3 天内分钟 / 100 天内小时 / 更早天），同桶只留 `time_at` 最大的那个点。回填老数据前先看 [API 手册那一节](docs/api_reference.md#timetablebatch_upsert_time_rowsrows)。
+> - **区块表**（`EventTable` / `StateTable` 的 `batch_write`）每行还要自带 `block_id` + `block_height` + `block_timestamp`：一个 bundle 跨一千个块，没有单一区块可以给服务端盖戳。逐块的 `write(rows, block_id)` 相反，三列都由服务端盖。
+> - **时间表**（`TimeTable.batch_write`）每行**只能**有 `id` / `time_at` / `value` 三个字段；和其它时间表接口一样，行内 `time_at` 原样发出、**SDK 不取整**——桶由服务端按数据年龄决定（3 天内分钟 / 100 天内小时 / 更早天），同桶只留 `time_at` 最大的那个点。回填老数据前先看 [API 手册那一节](docs/api_reference.md)。
 > - 时间表单个 job 建议 **100 万点**（服务端是全量进内存的），而且要**按 id 边界拆**——同一个 id 的点别跨 job。
 
 ```python
 # 时间表回填：每行自带 time_at，一次调用可以覆盖任意时间跨度
-job_id = TimeTable("demo.prices").batch_upsert_time_rows([
+TimeTable("demo.prices").batch_write([
     {"id": "0xabc", "time_at": "2026-08-27T10:00:00Z", "value": 100.0},
     {"id": "0xabc", "time_at": "2026-08-27T10:01:00Z", "value": 100.8},
 ])
@@ -328,17 +337,22 @@ rows = list(t.scan_iter(sql))
 
 ### 读取：批量 vs 单行
 
-需要查 N 个主键时，**永远用 `batch_get_rows([...])`**，不要 for 循环里调 `get_row`——前者一次 RPC，后者 N 次 RPC。
+需要查 N 个主键时，**永远用 `get_many([...])`**，不要 for 循环里调 `get`——前者一次 RPC，后者 N 次 RPC。四种表都有 `get_many`。
+
+`get_many` 返回的列表**和入参等长、顺序一一对应**，没查到的位置是 `None`，所以直接 `zip` 就能配对，不用关心主键列叫什么名字。
 
 ```python
-from blockdb import Table
-events = Table("demo.event_log")
+from blockdb import NormalTable
+events = NormalTable("demo.event_log")
 
 # ✅ 一次 RPC
-rows = events.batch_get_rows(ids)
+rows = events.get_many(ids)
+for rid, row in zip(ids, rows):
+    if row is None:
+        continue          # 这个 id 没有对应的行
 
 # ❌ N 次 RPC，N=1000 时延会爆炸
-rows = [events.get_row(i) for i in ids]
+rows = [events.get(i) for i in ids]
 ```
 
 ---
@@ -347,7 +361,7 @@ rows = [events.get_row(i) for i in ids]
 
 开发调试时，最怕的是脏数据被误写到表里。`debug` 模式给所有**写入操作**加一道开关：
 
-> **开启后，7 个写入函数（`upsert_rows` / `batch_upsert_rows` / `upsert_block` / `batch_upsert_block_bundle` / `upsert_time_rows` / `batch_upsert_time_rows` / `delete_rows`）不会真正落库**，
+> **开启后，四种表的 `write` / `batch_write` / `delete` 都不会真正落库**，
 > 而是把这次写入的"会写什么"序列化成一行 JSON，转发给日志系统展示（日志系统开发中）。
 >
 > 读操作完全不受影响，照常走真实 RPC。
@@ -373,12 +387,11 @@ debug.set_debug(False)     # 关闭
 开启后调用任意写入方法，行为变成：
 
 ```python
-from blockdb import Table
-events = Table("demo.event_log")
+from blockdb import NormalTable
+events = NormalTable("demo.event_log")
 
-job_id = events.upsert_rows([{"id": "evt_001", "name": "login"}])
-# job_id == "debug-job"
-# 真实表里不会出现这行数据
+events.write([{"id": "evt_001", "name": "login"}])
+# 照常返回 True，但真实表里不会出现这行数据
 # 写入意图（table_id / 操作类型 / 行数 / 前 10 行预览）被转发给日志系统展示
 ```
 
@@ -401,7 +414,7 @@ job_id = events.upsert_rows([{"id": "evt_001", "name": "login"}])
 
 ## 📚 附录：BlockDB 概念速查
 
-> 看不懂上面的 L1 / L2 / BlockTable / TimeTable 在说什么？这一节把核心概念一次讲清，供随时回来查。
+> 看不懂上面的 L1 / L2 / EventTable / StateTable / TimeTable 在说什么？这一节把核心概念一次讲清，供随时回来查。
 
 ### BlockDB 是什么
 
@@ -411,8 +424,8 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 
 | 层 | 别名 | SDK 类 | 职责 |
 |----|------|--------|------|
-| **L1** | Online / 存储层 | `Table` | 普通在线表，高吞吐读写。既存非链上业务数据，也作为 L2 表的物理存储底座。 |
-| **L2** | Onchain / 业务抽象层 | `BlockTable` / `TimeTable` | 为链上数据定制的逻辑表，感知 `blockHeight` / `blockId` / 分叉(reorg) / 共识高度。**本身不存数据**。 |
+| **L1** | Online / 存储层 | `NormalTable` | 普通在线表，高吞吐读写。既存非链上业务数据，也作为 L2 表的物理存储底座。 |
+| **L2** | Onchain / 业务抽象层 | `EventTable` / `StateTable` / `TimeTable` | 为链上数据定制的逻辑表，感知 `blockHeight` / `blockId` / 分叉(reorg) / 共识高度。**本身不存数据**。 |
 
 > 「L1/L2」与设计文档里的「Online/Onchain」是同一套东西的新旧叫法。
 
@@ -427,18 +440,20 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 | **TimeTable** | 主表（latest）、`_archive`（历史，复合主键 `(id,time_at)`） |
 
 > ⚠️ 子表名是**下划线**前缀：`<l2_name>._archive` / `<l2_name>._height`。
-> **双重操作**：既能用 L2 语义 API（按区块原子写、按区块/时刻读），也能用 `Table(...)` 绕到底层影子表做行级访问（通常只读，如查 `_height`）。
+> **双重操作**：既能用 L2 语义 API（按区块原子写、按区块/时刻读），也能用 `NormalTable(...)` 绕到底层影子表做行级访问（通常只读，如查 `_height`）。
 
-### BlockTable —— 区块维度
+### EventTable / StateTable —— 区块维度
 
-按**区块高度**变化。读取自动注入 `height <= 目标高度`，保证不穿越共识。
-- `get_event` / `get_state`：以 block 为锚点（None=最新）查事件 / 状态快照。
-- `get_block_rows(block)`：取某高度整块所有行。
+按**区块高度**变化。读取自动注入 `height <= 目标高度`，保证不穿越共识。建表时定的是 event 还是 state，就用对应的类；用错服务端明确报错。
+
+- `EventTable(id, block_id)` / `StateTable(id, block_id)`：区块锚点绑在表对象上，不传 = 读最新。
+- `get(id)` / `get_many(ids)`：以该区块为锚点查事件 / 状态快照。`get_many` 与入参等长、顺序对应，没查到的位置是 `None`。
+- `get_block_rows(block)`：取某高度整块所有行。它问的往往不是表对象绑的那个块，所以块还是显式传。
 - `get_consensus_height()`：这张表的共识高度（从 `start_height` 起每块都处理完了的那个高度）。服务端算，答 `0` = 还没共识。
-- `upsert_block(block, rows)`：按区块**原子**写入。
-- `batch_upsert_block_bundle(bundle, rows)`：按 `bundle`（`int64` 高度区间标识）**原子**写入一批行，不携带单个 `Block` 元信息。行数据**不走 gRPC**——SDK 直传 S3（服务端签的 presigned url），再通知服务端异步导入，返回 `job_id`。反悔用 `cancel_batch_write_job(job_id)`。前提是目标表已有服务端建好的 `<表名>._write` 表。（旧的走 gRPC 的 `upsert_block_bundle` 服务端已下线，SDK 也已删除。）
-- **行格式要求**（详见「写入：行太多塞不进 gRPC」一节）：每行自带 `block_height` + `block_id` + `block_timestamp`（服务端不按高度自动补，块元信息可从 `chain.block.<链>` 查），`HASH` / `TXID` 这类列必须是合法的 32 位 hex（服务端二进制存储，校验严格）。不满足会让 job 变 `failed`，且 `_write` 表里不记原因。
-- `Block` = `{id, height, timestamp}`，是 L2 对外数据单位。
+- `write(rows, block_id)`：按区块**原子**写入。只给区块 id 就够了——高度和时间戳由服务端查出来，并盖到每一行的三个保留列上。
+- `batch_write(rows, bundle_id)`：按 `bundle`（`int64` 高度区间标识）**原子**写入一批行。行数据**不走 gRPC**——SDK 直传 S3（服务端签的 presigned url），再通知服务端异步导入；返回 `True` 只代表 job 提交成功。前提是目标表已有服务端建好的 `<表名>._write` 表。
+- **bundle 路径的行格式要求**：一个 bundle 跨一千个块，没有单一区块可以盖戳，所以每行必须自带 `block_height` + `block_id` + `block_timestamp`（块元信息可从 `chain.block.<链>` 查），`HASH` / `TXID` 这类列必须是合法的 32 位 hex（服务端二进制存储，校验严格）。不满足会让 job 变 `failed`，且 `_write` 表里不记原因。
+- `Block` = `{id, height, timestamp}`，是订阅流吐出来的数据单位。
 
 ### 事件订阅 —— "虚拟智能合约"范式
 
@@ -446,7 +461,7 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 
 ### Aligned —— 多表高度对齐
 
-状态机：trigger 表（`loose_align`）全部在高度 H ready **且** 每个 depends 表（`strict_align`）共识高度 ≥ H 才放行该 H 的 Block，每个高度只 yield 一次。**共识高度**直接问服务端（`BlockTable.get_consensus_height()` / `GetConsensusHeight` rpc），SDK 不再自己扫 `_height` 区间表；服务端答 0 = 还没共识（没处理过，或覆盖没从 `start_height` 起）。
+状态机：trigger 表（`loose_align`）全部在高度 H ready **且** 每个 depends 表（`strict_align`）共识高度 ≥ H 才放行该 H 的 Block，每个高度只 yield 一次。**共识高度**直接问服务端（`EventTable.get_consensus_height()` / `GetConsensusHeight` rpc），SDK 不再自己扫 `_height` 区间表；服务端答 0 = 还没共识（没处理过，或覆盖没从 `start_height` 起）。
 
 ### TimeTable —— 物理时间维度
 

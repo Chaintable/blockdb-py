@@ -1,25 +1,41 @@
-"""L2 BlockTable — blockDB block-level table.
+"""EventTable and StateTable -- blockDB's two block-level table kinds.
 
-A thin wrapper delegating to `grpc_client.blockdb`.
+They used to be one `BlockTable` carrying both `get_event` and `get_state`, which left it to the
+caller to remember which of the two a given table actually was. They are separate types now, and
+the server rejects a read that picks the wrong one.
+
+Both bind their block at construction:
+
+    EventTable(table_id)             # reads the latest state
+    EventTable(table_id, block_id)   # reads as of that block
+
+The block is the table's anchor rather than an argument repeated on every call, so a function
+processing one block builds the table once and reads from it as often as it likes.
 """
 
 from blockdb._grpc_client import blockdb as _client
+from blockdb._rows import require_uniform_columns as _require_uniform_columns
 
 
-class BlockTable:
-    def __init__(self, name: str):
-        self.name = name
+class _BlockTable:
+    """Shared behaviour of the two block table kinds."""
+
+    def __init__(self, table_id: str, block_id: str = None):
+        self.name = table_id
+        self.block_id = block_id
 
     def __repr__(self):
-        return f"BlockTable({self.name!r})"
-
-    def get_state(self, state_id, current_block=None):
-        return _client.get_state(self.name, state_id, current_block)
-
-    def get_event(self, event_id, current_block=None):
-        return _client.get_event(self.name, event_id, current_block)
+        if self.block_id is None:
+            return f"{type(self).__name__}({self.name!r})"
+        return f"{type(self).__name__}({self.name!r}, {self.block_id!r})"
 
     def get_block_rows(self, block):
+        """Every row this table wrote for one block.
+
+        Returns a list; an empty one means the block was processed and produced nothing. It takes
+        the block explicitly because it asks about a block other than the table's anchor as often
+        as not.
+        """
         return _client.get_block_rows(self.name, block)
 
     def get_consensus_height(self) -> int:
@@ -30,24 +46,58 @@ class BlockTable:
         """
         return _client.get_consensus_height(self.name)
 
-    def upsert_block(self, block, rows, sync: bool = False):
-        """Insert or update the rows of one block."""
-        return _client.upsert_block(self.name, block, rows, sync)
+    def write(self, rows, block_id: str) -> bool:
+        """Write one block's rows; True once the server has taken the request.
 
-    def batch_upsert_block_bundle(self, bundle, rows):
-        """Bulk write per bundle: the row data is uploaded via S3 and only metadata travels over
-        gRPC; returns a job_id.
-
-        The whole bundle is treated as an overwrite. The import runs asynchronously on the server,
-        so this returning does not mean the data is stored and the import result is not available
-        here; use cancel_batch_write_job(job_id) to back out after submitting.
+        Only the block id is needed: the server resolves its height and timestamp and stamps all
+        three onto every row, so a row of its own carrying them is overwritten.
         """
-        return _client.batch_upsert_block_bundle(self.name, bundle, rows)
+        _client.upsert_block(self.name, block_id, rows)
+        return True
 
-    def cancel_batch_write_job(self, job_id):
-        """Cancel a submitted batch write job (idempotent; cancelling a finished import does not roll it back)."""
-        return _client.cancel_batch_write_job(self.name, job_id)
+    def batch_write(self, rows, bundle_id: int) -> bool:
+        """Write a whole bundle at once, via S3.
+
+        The bundle is replaced wholesale. **True means the job was submitted, not that the data is
+        stored** -- the import runs asynchronously on the server and its result is not available
+        here.
+
+        Unlike write(), this path stamps nothing: one bundle spans a thousand blocks, so there is
+        no single block to take the values from and **every row must carry its own `block_id`,
+        `block_height` and `block_timestamp`**. A row missing them fails the job server-side
+        without recording a reason.
+        """
+        _client.batch_upsert_block_bundle(self.name, bundle_id, rows)
+        return True
 
     @property
     def meta(self):
         raise NotImplementedError("Phase 8 -- the Meta proto is not finalised yet")
+
+
+class EventTable(_BlockTable):
+    """A block table whose rows are events: things that happened at a block and stay there."""
+
+    def get(self, event_id):
+        """This event as of the table's block, or None."""
+        return _client.get_event(self.name, event_id, self.block_id)
+
+    def get_many(self, event_ids):
+        """One entry per requested id, in the same order; an id with no row is None."""
+        return _client.batch_get_events(self.name, event_ids, self.block_id)
+
+
+class StateTable(_BlockTable):
+    """A block table whose rows are states: values that change from block to block.
+
+    A read answers the newest version at or below the table's block, which is why the anchor
+    matters far more here than for events.
+    """
+
+    def get(self, state_id):
+        """This object's state as of the table's block, or None."""
+        return _client.get_state(self.name, state_id, self.block_id)
+
+    def get_many(self, state_ids):
+        """One entry per requested id, in the same order; an id with no row is None."""
+        return _client.batch_get_states(self.name, state_ids, self.block_id)

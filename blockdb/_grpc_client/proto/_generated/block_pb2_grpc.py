@@ -39,10 +39,20 @@ class BlockReadServiceStub(object):
                 request_serializer=block__pb2.GetEventRequest.SerializeToString,
                 response_deserializer=block__pb2.GetEventResponse.FromString,
                 _registered_method=True)
+        self.BatchGetEvents = channel.unary_unary(
+                '/blockdb.v1.BlockReadService/BatchGetEvents',
+                request_serializer=block__pb2.BatchGetEventsRequest.SerializeToString,
+                response_deserializer=block__pb2.BatchGetEventsResponse.FromString,
+                _registered_method=True)
         self.GetState = channel.unary_unary(
                 '/blockdb.v1.BlockReadService/GetState',
                 request_serializer=block__pb2.GetStateRequest.SerializeToString,
                 response_deserializer=block__pb2.GetStateResponse.FromString,
+                _registered_method=True)
+        self.BatchGetStates = channel.unary_unary(
+                '/blockdb.v1.BlockReadService/BatchGetStates',
+                request_serializer=block__pb2.BatchGetStatesRequest.SerializeToString,
+                response_deserializer=block__pb2.BatchGetStatesResponse.FromString,
                 _registered_method=True)
         self.GetConsensusHeight = channel.unary_unary(
                 '/blockdb.v1.BlockReadService/GetConsensusHeight',
@@ -60,7 +70,19 @@ class BlockReadServiceServicer(object):
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def BatchGetEvents(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def GetState(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def BatchGetStates(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -80,10 +102,20 @@ def add_BlockReadServiceServicer_to_server(servicer, server):
                     request_deserializer=block__pb2.GetEventRequest.FromString,
                     response_serializer=block__pb2.GetEventResponse.SerializeToString,
             ),
+            'BatchGetEvents': grpc.unary_unary_rpc_method_handler(
+                    servicer.BatchGetEvents,
+                    request_deserializer=block__pb2.BatchGetEventsRequest.FromString,
+                    response_serializer=block__pb2.BatchGetEventsResponse.SerializeToString,
+            ),
             'GetState': grpc.unary_unary_rpc_method_handler(
                     servicer.GetState,
                     request_deserializer=block__pb2.GetStateRequest.FromString,
                     response_serializer=block__pb2.GetStateResponse.SerializeToString,
+            ),
+            'BatchGetStates': grpc.unary_unary_rpc_method_handler(
+                    servicer.BatchGetStates,
+                    request_deserializer=block__pb2.BatchGetStatesRequest.FromString,
+                    response_serializer=block__pb2.BatchGetStatesResponse.SerializeToString,
             ),
             'GetConsensusHeight': grpc.unary_unary_rpc_method_handler(
                     servicer.GetConsensusHeight,
@@ -129,6 +161,33 @@ class BlockReadService(object):
             _registered_method=True)
 
     @staticmethod
+    def BatchGetEvents(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.BlockReadService/BatchGetEvents',
+            block__pb2.BatchGetEventsRequest.SerializeToString,
+            block__pb2.BatchGetEventsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
     def GetState(request,
             target,
             options=(),
@@ -145,6 +204,33 @@ class BlockReadService(object):
             '/blockdb.v1.BlockReadService/GetState',
             block__pb2.GetStateRequest.SerializeToString,
             block__pb2.GetStateResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def BatchGetStates(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.BlockReadService/BatchGetStates',
+            block__pb2.BatchGetStatesRequest.SerializeToString,
+            block__pb2.BatchGetStatesResponse.FromString,
             options,
             channel_credentials,
             insecure,

@@ -34,13 +34,15 @@ def get_row(table_id: str, row_id) -> dict:
 
 
 def batch_get_rows(table_id: str, row_ids) -> list:
+    """One entry per requested id, in request order; a miss is None."""
+    row_ids = list(row_ids)
     stub = connection.get_stub("table_read", table_pb2_grpc.TableReadServiceStub)
     req = table_pb2.BatchGetRowsRequest(
         table_id=table_id,
         row_ids=[_serde.py_to_value(r) for r in row_ids],
     )
     resp = stub.BatchGetRows(req)
-    return _serde.resultset_to_rows(resp.result)
+    return _align(resp, len(row_ids))
 
 
 def filter_rows(table_id: str, filters: str = "", order_by: str = "",
@@ -74,25 +76,23 @@ def scan(sql: str) -> list:
 
 # ---------- Table Write ----------
 
-def upsert_rows(table_id: str, rows: list, sync: bool = False, condition=None) -> str:
-    """With condition=(column, "if_smaller"|"if_larger") this uses the server-side conditional upsert."""
+def upsert_rows(table_id: str, rows: list, condition=None) -> str:
+    """With condition=(column, IF_SMALLER|IF_LARGER) this uses the server-side conditional upsert."""
     stub = connection.get_stub("table_write", table_pb2_grpc.TableWriteServiceStub)
     req = table_pb2.UpsertRowsRequest(
         table_id=table_id,
         rows=_serde.rows_to_writerows(rows),
         condition=_serde.build_upsert_condition(condition),
-        sync=sync,
     )
     resp = stub.UpsertRows(req)
     return resp.result.job_id
 
 
-def delete_rows(table_id: str, row_ids, sync: bool = False) -> str:
+def delete_rows(table_id: str, row_ids) -> str:
     stub = connection.get_stub("table_write", table_pb2_grpc.TableWriteServiceStub)
     req = table_pb2.DeleteRowsRequest(
         table_id=table_id,
         row_ids=[_serde.py_to_value(r) for r in row_ids],
-        sync=sync,
     )
     resp = stub.DeleteRows(req)
     return resp.result.job_id
@@ -101,13 +101,48 @@ def delete_rows(table_id: str, row_ids, sync: bool = False) -> str:
 # ---------- Block Read ----------
 
 def _block_pb(block) -> "common_pb2.Block":
+    """Anchor -> proto Block.
+
+    A bare block id is the normal case now: the server resolves its height and
+    timestamp. A Block object (what Subscribe yields) is still accepted and sent
+    whole, which saves the server that lookup.
+    """
     pb = common_pb2.Block()
     if block is None:
+        return pb
+    if isinstance(block, str):
+        pb.block_id = block
         return pb
     pb.block_id = getattr(block, "id", "") or ""
     pb.height = getattr(block, "height", 0) or 0
     pb.timestamp = getattr(block, "timestamp", "") or ""
     return pb
+
+
+def _align(resp, requested: int) -> list:
+    """Batch read response -> one entry per requested id, in request order.
+
+    The server answers with the matched rows plus a `found` flag per requested
+    id; walking them together puts a None where an id had no row. A server that
+    does not report `found` cannot be aligned at all -- the rows carry no
+    request position -- so that is an error rather than a guess.
+    """
+    rows = _serde.resultset_to_rows(resp.result)
+    found = list(resp.found)
+    if len(found) != requested:
+        raise RuntimeError(
+            f"the server answered {len(found)} alignment flags for {requested} ids; "
+            "it is too old for get_many, which needs one flag per requested id"
+        )
+    out = []
+    cursor = 0
+    for hit in found:
+        if hit:
+            out.append(rows[cursor])
+            cursor += 1
+        else:
+            out.append(None)
+    return out
 
 
 def get_event(table_id: str, event_id, current_block=None) -> dict:
@@ -120,6 +155,19 @@ def get_event(table_id: str, event_id, current_block=None) -> dict:
     resp = stub.GetEvent(req)
     rows = _serde.resultset_to_rows(resp.result)
     return rows[0] if rows else None
+
+
+def batch_get_events(table_id: str, event_ids, current_block=None) -> list:
+    """One entry per requested event id, in request order; a miss is None."""
+    event_ids = list(event_ids)
+    stub = connection.get_stub("block_read", block_pb2_grpc.BlockReadServiceStub)
+    req = block_pb2.BatchGetEventsRequest(
+        table_id=table_id,
+        event_ids=[_serde.py_to_value(e) for e in event_ids],
+        current_block=_block_pb(current_block),
+    )
+    resp = stub.BatchGetEvents(req)
+    return _align(resp, len(event_ids))
 
 
 def get_consensus_height(table_id: str) -> int:
@@ -147,6 +195,19 @@ def get_state(table_id: str, state_id, current_block=None) -> dict:
     return rows[0] if rows else None
 
 
+def batch_get_states(table_id: str, state_ids, current_block=None) -> list:
+    """One entry per requested state id, in request order; a miss is None."""
+    state_ids = list(state_ids)
+    stub = connection.get_stub("block_read", block_pb2_grpc.BlockReadServiceStub)
+    req = block_pb2.BatchGetStatesRequest(
+        table_id=table_id,
+        state_ids=[_serde.py_to_value(s) for s in state_ids],
+        current_block=_block_pb(current_block),
+    )
+    resp = stub.BatchGetStates(req)
+    return _align(resp, len(state_ids))
+
+
 # ---------- L2 BlockRead ----------
 
 def get_block_rows(table_id: str, block) -> list:
@@ -161,13 +222,12 @@ def get_block_rows(table_id: str, block) -> list:
 
 # ---------- Block Write ----------
 
-def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
+def upsert_block(table_id: str, block, rows: list) -> str:
     stub = connection.get_stub("block_write", block_pb2_grpc.BlockWriteServiceStub)
     req = block_pb2.UpsertBlockRequest(
         table_id=table_id,
         block=_block_pb(block),
         rows=_serde.rows_to_writerows(rows),
-        sync=sync,
     )
     resp = stub.UpsertBlock(req)
     return resp.result.job_id
@@ -184,16 +244,24 @@ def get_value(table_id: str, row_id: str, time_at: str) -> dict:
     return rows[0] if rows else None
 
 
+def batch_get_values(table_id: str, row_ids, time_at: str) -> list:
+    """One entry per requested row id, in request order; a miss is None."""
+    row_ids = [str(r) for r in row_ids]
+    stub = connection.get_stub("time_read", time_pb2_grpc.TimeReadServiceStub)
+    req = time_pb2.BatchGetValuesRequest(table_id=table_id, row_ids=row_ids, time_at=time_at)
+    resp = stub.BatchGetValues(req)
+    return _align(resp, len(row_ids))
+
+
 # ---------- Time Write ----------
 
-def upsert_time_rows(table_id: str, time_at: str, rows: list, sync: bool = False) -> str:
+def upsert_time_rows(table_id: str, time_at: str, rows: list) -> str:
     """Bulk upsert of many rows into one time bucket. A time_at inside a row is ignored by the server."""
     stub = connection.get_stub("time_write", time_pb2_grpc.TimeWriteServiceStub)
     req = time_pb2.UpsertTimeRowsRequest(
         table_id=table_id,
         time_at=time_at,
         rows=_serde.rows_to_writerows(rows),
-        sync=sync,
     )
     resp = stub.UpsertTimeRows(req)
     return resp.result.job_id

@@ -39,12 +39,23 @@ class TimeReadServiceStub(object):
                 request_serializer=time__pb2.GetValueRequest.SerializeToString,
                 response_deserializer=time__pb2.GetValueResponse.FromString,
                 _registered_method=True)
+        self.BatchGetValues = channel.unary_unary(
+                '/blockdb.v1.TimeReadService/BatchGetValues',
+                request_serializer=time__pb2.BatchGetValuesRequest.SerializeToString,
+                response_deserializer=time__pb2.BatchGetValuesResponse.FromString,
+                _registered_method=True)
 
 
 class TimeReadServiceServicer(object):
     """Missing associated documentation comment in .proto file."""
 
     def GetValue(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def BatchGetValues(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -57,6 +68,11 @@ def add_TimeReadServiceServicer_to_server(servicer, server):
                     servicer.GetValue,
                     request_deserializer=time__pb2.GetValueRequest.FromString,
                     response_serializer=time__pb2.GetValueResponse.SerializeToString,
+            ),
+            'BatchGetValues': grpc.unary_unary_rpc_method_handler(
+                    servicer.BatchGetValues,
+                    request_deserializer=time__pb2.BatchGetValuesRequest.FromString,
+                    response_serializer=time__pb2.BatchGetValuesResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -86,6 +102,33 @@ class TimeReadService(object):
             '/blockdb.v1.TimeReadService/GetValue',
             time__pb2.GetValueRequest.SerializeToString,
             time__pb2.GetValueResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def BatchGetValues(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/blockdb.v1.TimeReadService/BatchGetValues',
+            time__pb2.BatchGetValuesRequest.SerializeToString,
+            time__pb2.BatchGetValuesResponse.FromString,
             options,
             channel_credentials,
             insecure,

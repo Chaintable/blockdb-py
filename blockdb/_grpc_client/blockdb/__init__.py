@@ -81,16 +81,16 @@ def scan_iter(sql):
 
 # ---------- L1 write ----------
 
-def upsert_rows(table_id, rows, sync=False, condition=None):
+def upsert_rows(table_id, rows, condition=None):
     if _debug.is_debug():
         return _debug_log.log_upsert_rows(table_id, rows)
-    return _table().upsert_rows(table_id, rows, sync, condition)
+    return _table().upsert_rows(table_id, rows, condition)
 
 
-def delete_rows(table_id, row_ids, sync=False):
+def delete_rows(table_id, row_ids):
     if _debug.is_debug():
         return _debug_log.log_delete_rows(table_id, row_ids)
-    return _table().delete_rows(table_id, row_ids, sync)
+    return _table().delete_rows(table_id, row_ids)
 
 
 # ---------- L2 read ----------
@@ -103,6 +103,14 @@ def get_state(table_id, state_id, current_block=None):
     return _table().get_state(table_id, state_id, current_block)
 
 
+def batch_get_events(table_id, event_ids, current_block=None):
+    return _table().batch_get_events(table_id, event_ids, current_block)
+
+
+def batch_get_states(table_id, state_ids, current_block=None):
+    return _table().batch_get_states(table_id, state_ids, current_block)
+
+
 def get_block_rows(table_id, block):
     return _table().get_block_rows(table_id, block)
 
@@ -113,10 +121,10 @@ def get_consensus_height(table_id):
 
 # ---------- L2 write ----------
 
-def upsert_block(table_id, block, rows, sync=False):
+def upsert_block(table_id, block, rows):
     if _debug.is_debug():
         return _debug_log.log_upsert_block(table_id, rows)
-    return _table().upsert_block(table_id, block, rows, sync)
+    return _table().upsert_block(table_id, block, rows)
 
 
 # ---------- L2 batch write (via S3, see batch.py) ----------
@@ -127,10 +135,10 @@ def batch_upsert_block_bundle(table_id, bundle, rows):
     return _batch().batch_upsert_block_bundle(table_id, bundle, rows)
 
 
-def batch_upsert_rows(table_id, rows, condition=None, update_columns=None):
+def batch_upsert_rows(table_id, rows, condition=None):
     if _debug.is_debug():
         return _debug_log.log_batch_upsert_rows(table_id, rows)
-    return _batch().batch_upsert_rows(table_id, rows, condition, update_columns)
+    return _batch().batch_upsert_rows(table_id, rows, condition)
 
 
 def batch_upsert_time_rows(table_id, rows):
@@ -151,10 +159,14 @@ def get_value(table_id, row_id, time_at):
     return _table().get_value(table_id, row_id, time_at)
 
 
-def upsert_time_rows(table_id, time_at, rows, sync=False):
+def batch_get_values(table_id, row_ids, time_at):
+    return _table().batch_get_values(table_id, row_ids, time_at)
+
+
+def upsert_time_rows(table_id, time_at, rows):
     if _debug.is_debug():
         return _debug_log.log_upsert_time_rows(table_id, rows)
-    return _table().upsert_time_rows(table_id, time_at, rows, sync)
+    return _table().upsert_time_rows(table_id, time_at, rows)
 
 
 # ---------- Subscribe ----------

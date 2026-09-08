@@ -1,3 +1,3 @@
-from blockdb._table.table import Table
+from blockdb._table.table import NormalTable
 
-__all__ = ["Table"]
+__all__ = ["NormalTable"]

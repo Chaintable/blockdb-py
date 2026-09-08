@@ -11,7 +11,9 @@ import "common.proto";
 
 service BlockReadService {
   rpc GetEvent(GetEventRequest) returns (GetEventResponse);
+  rpc BatchGetEvents(BatchGetEventsRequest) returns (BatchGetEventsResponse);
   rpc GetState(GetStateRequest) returns (GetStateResponse);
+  rpc BatchGetStates(BatchGetStatesRequest) returns (BatchGetStatesResponse);
   rpc GetConsensusHeight(GetConsensusHeightRequest) returns (GetConsensusHeightResponse);
 }
 
@@ -37,6 +39,20 @@ message GetEventResponse {
   ResultSet result = 1;
 }
 
+message BatchGetEventsRequest {
+  string table_id = 1;
+  repeated Value event_ids = 2;
+  Block current_block = 3;
+}
+
+message BatchGetEventsResponse {
+  // Only the ids that matched, ordered by their position in the request.
+  ResultSet result = 1;
+  // One entry per requested id, in request order. Walk `found` and `result.rows`
+  // together: every true consumes the next row.
+  repeated bool found = 2;
+}
+
 message GetStateRequest {
   string table_id = 1;
   Value state_id = 2;
@@ -45,6 +61,18 @@ message GetStateRequest {
 
 message GetStateResponse {
   ResultSet result = 1;
+}
+
+message BatchGetStatesRequest {
+  string table_id = 1;
+  repeated Value state_ids = 2;
+  Block current_block = 3;
+}
+
+message BatchGetStatesResponse {
+  ResultSet result = 1;
+  // Same contract as BatchGetEventsResponse.found.
+  repeated bool found = 2;
 }
 
 message GetConsensusHeightRequest {

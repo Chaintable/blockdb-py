@@ -162,27 +162,24 @@ def upload(data_url: str, payload: bytes) -> None:
 
 # ---------- the three RPCs ----------
 
-def init_write_job(table_id: str, strategy: str, bundle=None, condition=None, update_columns=None):
+def init_write_job(table_id: str, strategy: str, bundle=None, condition=None):
     """Create a job and return (job_id, data_url).
 
     strategy names the oneof the job is bound to and has to match the table's type, which the
     server checks:
       "block_overwrite" -- a block table, overwriting the whole `bundle`;
       "normal_upsert"   -- a normal (L1) table, where condition is the same
-                           (column, 'if_smaller'|'if_larger') as in upsert_rows and update_columns
-                           is described in batch_upsert_rows;
+                           (column, IF_SMALLER|IF_LARGER) as in upsert_rows;
       "time_upsert"     -- a time table; no parameters of its own, the schema being fixed.
     """
     req = batch_pb2.InitWriteJobRequest(table_id=table_id)
     if strategy == "block_overwrite":
         req.block_overwrite.block_bundle = bundle
     elif strategy == "normal_upsert":
-        req.normal_upsert.SetInParent()  # the oneof must be selected even without condition / update_columns
+        req.normal_upsert.SetInParent()  # the oneof must be selected even without a condition
         cond = _serde.build_upsert_condition(condition)
         if cond is not None:
             req.normal_upsert.condition.CopyFrom(cond)
-        if update_columns:
-            req.normal_upsert.update_columns.extend(update_columns)
     elif strategy == "time_upsert":
         req.time_upsert.SetInParent()  # an empty message, but the oneof still has to be selected
     else:
@@ -224,17 +221,16 @@ def batch_upsert_block_bundle(table_id: str, bundle: int, rows) -> str:
     return commit_write_job(table_id, job_id, row_count)
 
 
-def batch_upsert_rows(table_id: str, rows, condition=None, update_columns=None) -> str:
+def batch_upsert_rows(table_id: str, rows, condition=None) -> str:
     """Bulk upsert for a normal (L1) table: again init -> upload -> commit, returning the job_id.
 
-    When update_columns is empty the server infers the non-id columns to update from the first row;
-    when given, only those columns are updated and rows must then contain no columns beyond them
-    (one extra column fails the job). The condition column must be in update_columns (that one is
-    validated by InitWriteJob itself and raises InvalidArgument straight away).
+    The server infers the non-id columns to update from the **first** row, so every row has to
+    carry the same columns; NormalTable.batch_write checks that before calling in, since a job that
+    violates it either writes the wrong columns or fails without recording a reason.
     """
     payload, row_count = encode_rows(rows)
     job_id, data_url = init_write_job(
-        table_id, "normal_upsert", condition=condition, update_columns=update_columns)
+        table_id, "normal_upsert", condition=condition)
     upload(data_url, payload)
     return commit_write_job(table_id, job_id, row_count)
 
