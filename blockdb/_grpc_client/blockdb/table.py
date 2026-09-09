@@ -19,6 +19,7 @@ import time_pb2  # noqa: E402
 import time_pb2_grpc  # noqa: E402
 
 from blockdb._grpc_client import connection  # noqa: E402
+from blockdb._grpc_client import rate_limit  # noqa: E402
 from blockdb._grpc_client.blockdb import _serde  # noqa: E402
 
 
@@ -40,7 +41,8 @@ def batch_get_rows(table_id: str, row_ids) -> list:
         table_id=table_id,
         row_ids=[_serde.py_to_value(r) for r in row_ids],
     )
-    resp = stub.BatchGetRows(req)
+    # Rate-limited by the proxy (see rate_limit): waits and retries instead of failing the read.
+    resp = rate_limit.call("BatchGetRows", lambda: stub.BatchGetRows(req))
     return _align(resp, len(row_ids))
 
 
@@ -83,7 +85,9 @@ def upsert_rows(table_id: str, rows: list, condition=None) -> str:
         rows=_serde.rows_to_writerows(rows),
         condition=_serde.build_upsert_condition(condition),
     )
-    resp = stub.UpsertRows(req)
+    # Rate-limited by the proxy (see rate_limit); a rejection never reached blockDB, so the retry
+    # is not a second write.
+    resp = rate_limit.call("UpsertRows", lambda: stub.UpsertRows(req))
     return resp.result.job_id
 
 
@@ -163,7 +167,9 @@ def batch_get_events(table_id: str, event_ids, current_block=None) -> list:
         event_ids=[_serde.py_to_value(e) for e in event_ids],
         block_id=_block_id(current_block),
     )
-    resp = stub.BatchGetEvents(req)
+    # The proxy does not limit this one yet, but it is the same shape as BatchGetRows,
+    # which it does; the wrapper costs nothing until it starts.
+    resp = rate_limit.call("BatchGetEvents", lambda: stub.BatchGetEvents(req))
     return _align(resp, len(event_ids))
 
 
@@ -201,7 +207,9 @@ def batch_get_states(table_id: str, state_ids, current_block=None) -> list:
         state_ids=[_serde.py_to_value(s) for s in state_ids],
         block_id=_block_id(current_block),
     )
-    resp = stub.BatchGetStates(req)
+    # The proxy does not limit this one yet, but it is the same shape as BatchGetRows,
+    # which it does; the wrapper costs nothing until it starts.
+    resp = rate_limit.call("BatchGetStates", lambda: stub.BatchGetStates(req))
     return _align(resp, len(state_ids))
 
 
@@ -226,7 +234,8 @@ def upsert_block(table_id: str, block, rows: list) -> str:
         block_id=_block_id(block),
         rows=_serde.rows_to_writerows(rows),
     )
-    resp = stub.UpsertBlock(req)
+    # Rate-limited by the proxy (see rate_limit); rejected before reaching blockDB, safe to retry.
+    resp = rate_limit.call("UpsertBlock", lambda: stub.UpsertBlock(req))
     return resp.result.job_id
 
 
@@ -246,7 +255,9 @@ def batch_get_values(table_id: str, row_ids, time_at: str) -> list:
     row_ids = [str(r) for r in row_ids]
     stub = connection.get_stub("time_read", time_pb2_grpc.TimeReadServiceStub)
     req = time_pb2.BatchGetValuesRequest(table_id=table_id, row_ids=row_ids, time_at=time_at)
-    resp = stub.BatchGetValues(req)
+    # The proxy does not limit this one yet, but it is the same shape as BatchGetRows,
+    # which it does; the wrapper costs nothing until it starts.
+    resp = rate_limit.call("BatchGetValues", lambda: stub.BatchGetValues(req))
     return _align(resp, len(row_ids))
 
 
@@ -260,5 +271,6 @@ def upsert_time_rows(table_id: str, time_at: str, rows: list) -> str:
         time_at=time_at,
         rows=_serde.rows_to_writerows(rows),
     )
-    resp = stub.UpsertTimeRows(req)
+    # Rate-limited by the proxy (see rate_limit); rejected before reaching blockDB, safe to retry.
+    resp = rate_limit.call("UpsertTimeRows", lambda: stub.UpsertTimeRows(req))
     return resp.result.job_id
