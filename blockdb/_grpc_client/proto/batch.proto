@@ -25,8 +25,9 @@ message BlockTableOverwriteStrategy {
 
 message NormalTableUpsertStrategy {
   optional UpsertCondition condition = 1;
-  // Empty means that the worker infers the non-ID columns from the first row.
-  repeated string update_columns = 2;
+  // Field 2 was update_columns, which the server dropped: the worker always
+  // infers the non-id columns from the first row now.
+  reserved 2;
 }
 
 // A time table's schema is fixed (id, time_at, value), so the strategy has no parameters of its

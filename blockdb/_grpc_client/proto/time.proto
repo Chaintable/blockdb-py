@@ -11,6 +11,7 @@ import "common.proto";
 
 service TimeReadService {
   rpc GetValue(GetValueRequest) returns (GetValueResponse);
+  rpc BatchGetValues(BatchGetValuesRequest) returns (BatchGetValuesResponse);
 }
 
 service TimeWriteService {
@@ -25,6 +26,21 @@ message GetValueRequest {
 
 message GetValueResponse {
   ResultSet result = 1;
+}
+
+message BatchGetValuesRequest {
+  string table_id = 1;
+  repeated string row_ids = 2;
+  // One instant shared by every id in the batch, same spelling as GetValue.
+  string time_at = 3;
+}
+
+message BatchGetValuesResponse {
+  // Only the ids that matched, ordered by their position in the request.
+  ResultSet result = 1;
+  // One entry per requested id, in request order. Walk `found` and `result.rows`
+  // together: every true consumes the next row.
+  repeated bool found = 2;
 }
 
 message UpsertTimeRowsRequest {

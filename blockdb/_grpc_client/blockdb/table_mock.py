@@ -42,7 +42,7 @@ def get_row(table_id: str, row_id) -> dict:
 
 def batch_get_rows(table_id: str, row_ids) -> list:
     bucket = _bucket(table_id)
-    return [bucket.get(_k(r)) for r in row_ids if _k(r) in bucket]
+    return [bucket.get(_k(r)) for r in row_ids]
 
 
 def filter_rows(table_id: str, filters: str = "", order_by: str = "",
@@ -76,7 +76,7 @@ def scan(sql: str) -> list:
 
 # ---------- L1 write ----------
 
-def upsert_rows(table_id: str, rows: list, sync: bool = False, condition=None) -> str:
+def upsert_rows(table_id: str, rows: list, condition=None) -> str:
     # The mock does not implement conditional upsert semantics; condition is accepted only to keep
     # the signature identical to the real implementation.
     bucket = _bucket(table_id)
@@ -96,7 +96,7 @@ def upsert_rows(table_id: str, rows: list, sync: bool = False, condition=None) -
     return _next_job_id()
 
 
-def delete_rows(table_id: str, row_ids, sync: bool = False) -> str:
+def delete_rows(table_id: str, row_ids) -> str:
     bucket = _bucket(table_id)
     for r in row_ids:
         bucket.pop(_k(r), None)
@@ -111,6 +111,16 @@ def get_event(table_id: str, event_id, current_block=None) -> dict:
 
 def get_state(table_id: str, state_id, current_block=None) -> dict:
     return _bucket(table_id).get(_k(state_id))
+
+
+def batch_get_events(table_id: str, event_ids, current_block=None) -> list:
+    bucket = _bucket(table_id)
+    return [bucket.get(_k(e)) for e in event_ids]
+
+
+def batch_get_states(table_id: str, state_ids, current_block=None) -> list:
+    bucket = _bucket(table_id)
+    return [bucket.get(_k(s)) for s in state_ids]
 
 
 def get_consensus_height(table_id: str) -> int:
@@ -129,7 +139,7 @@ def get_block_rows(table_id: str, block) -> list:
 
 # ---------- L2 write ----------
 
-def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
+def upsert_block(table_id: str, block, rows: list) -> str:
     block_id = block.id if hasattr(block, "id") else str(block)
     height = block.height if hasattr(block, "height") else None
     timestamp = block.timestamp if hasattr(block, "timestamp") else None
@@ -156,7 +166,7 @@ def batch_upsert_block_bundle(table_id: str, bundle: int, rows) -> str:
     return _next_job_id()
 
 
-def batch_upsert_rows(table_id: str, rows, condition=None, update_columns=None) -> str:
+def batch_upsert_rows(table_id: str, rows, condition=None) -> str:
     """Likewise: in the mock, an L1 S3 bulk write is just a plain upsert."""
     return upsert_rows(table_id, list(rows), condition=condition)
 

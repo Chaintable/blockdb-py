@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 import common_pb2 as common__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0b\x62lock.proto\x12\nblockdb.v1\x1a\x0c\x63ommon.proto\"r\n\x0fGetEventRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12#\n\x08\x65vent_id\x18\x02 \x01(\x0b\x32\x11.blockdb.v1.Value\x12(\n\rcurrent_block\x18\x03 \x01(\x0b\x32\x11.blockdb.v1.Block\"9\n\x10GetEventResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"r\n\x0fGetStateRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12#\n\x08state_id\x18\x02 \x01(\x0b\x32\x11.blockdb.v1.Value\x12(\n\rcurrent_block\x18\x03 \x01(\x0b\x32\x11.blockdb.v1.Block\"9\n\x10GetStateResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"-\n\x19GetConsensusHeightRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\"6\n\x1aGetConsensusHeightResponse\x12\x18\n\x10\x63onsensus_height\x18\x01 \x01(\x03\"\xcb\x01\n\x12UpsertBlockRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12 \n\x05\x62lock\x18\x02 \x01(\x0b\x32\x11.blockdb.v1.Block\x12\"\n\x04rows\x18\x03 \x03(\x0b\x32\x14.blockdb.v1.WriteRow\x12\x33\n\tcondition\x18\x04 \x01(\x0b\x32\x1b.blockdb.v1.UpsertConditionH\x00\x88\x01\x01\x12\x11\n\x04sync\x18\x05 \x01(\x08H\x01\x88\x01\x01\x42\x0c\n\n_conditionB\x07\n\x05_sync\">\n\x13UpsertBlockResponse\x12\'\n\x06result\x18\x01 \x01(\x0b\x32\x17.blockdb.v1.WriteResult\"I\n\x13GetBlockRowsRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12 \n\x05\x62lock\x18\x02 \x01(\x0b\x32\x11.blockdb.v1.Block\"=\n\x14GetBlockRowsResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"\\\n\x15\x42lockSubscribeRequest\x12\x11\n\ttable_ids\x18\x01 \x03(\t\x12\x1c\n\x0fstart_timestamp\x18\x02 \x01(\x03H\x00\x88\x01\x01\x42\x12\n\x10_start_timestamp\"]\n\x13\x42lockSubscribeEvent\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12 \n\x05\x62lock\x18\x02 \x01(\x0b\x32\x11.blockdb.v1.Block\x12\x12\n\ncreated_at\x18\x03 \x01(\x03\x32\x85\x02\n\x10\x42lockReadService\x12\x45\n\x08GetEvent\x12\x1b.blockdb.v1.GetEventRequest\x1a\x1c.blockdb.v1.GetEventResponse\x12\x45\n\x08GetState\x12\x1b.blockdb.v1.GetStateRequest\x1a\x1c.blockdb.v1.GetStateResponse\x12\x63\n\x12GetConsensusHeight\x12%.blockdb.v1.GetConsensusHeightRequest\x1a&.blockdb.v1.GetConsensusHeightResponse2c\n\x11\x42lockWriteService\x12N\n\x0bUpsertBlock\x12\x1e.blockdb.v1.UpsertBlockRequest\x1a\x1f.blockdb.v1.UpsertBlockResponse2g\n\x12L2BlockReadService\x12Q\n\x0cGetBlockRows\x12\x1f.blockdb.v1.GetBlockRowsRequest\x1a .blockdb.v1.GetBlockRowsResponse2j\n\x15\x42lockSubscribeService\x12Q\n\tSubscribe\x12!.blockdb.v1.BlockSubscribeRequest\x1a\x1f.blockdb.v1.BlockSubscribeEvent0\x01\x42:Z8github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1b\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0b\x62lock.proto\x12\nblockdb.v1\x1a\x0c\x63ommon.proto\"\x84\x01\n\x0fGetEventRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12#\n\x08\x65vent_id\x18\x02 \x01(\x0b\x32\x11.blockdb.v1.Value\x12(\n\rcurrent_block\x18\x03 \x01(\x0b\x32\x11.blockdb.v1.Block\x12\x10\n\x08\x62lock_id\x18\x04 \x01(\t\"9\n\x10GetEventResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"a\n\x15\x42\x61tchGetEventsRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12$\n\tevent_ids\x18\x02 \x03(\x0b\x32\x11.blockdb.v1.Value\x12\x10\n\x08\x62lock_id\x18\x03 \x01(\t\"N\n\x16\x42\x61tchGetEventsResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\x12\r\n\x05\x66ound\x18\x02 \x03(\x08\"\x84\x01\n\x0fGetStateRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12#\n\x08state_id\x18\x02 \x01(\x0b\x32\x11.blockdb.v1.Value\x12(\n\rcurrent_block\x18\x03 \x01(\x0b\x32\x11.blockdb.v1.Block\x12\x10\n\x08\x62lock_id\x18\x04 \x01(\t\"9\n\x10GetStateResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"a\n\x15\x42\x61tchGetStatesRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12$\n\tstate_ids\x18\x02 \x03(\x0b\x32\x11.blockdb.v1.Value\x12\x10\n\x08\x62lock_id\x18\x03 \x01(\t\"N\n\x16\x42\x61tchGetStatesResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\x12\r\n\x05\x66ound\x18\x02 \x03(\x08\"-\n\x19GetConsensusHeightRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\"6\n\x1aGetConsensusHeightResponse\x12\x18\n\x10\x63onsensus_height\x18\x01 \x01(\x03\"\xdd\x01\n\x12UpsertBlockRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12 \n\x05\x62lock\x18\x02 \x01(\x0b\x32\x11.blockdb.v1.Block\x12\"\n\x04rows\x18\x03 \x03(\x0b\x32\x14.blockdb.v1.WriteRow\x12\x33\n\tcondition\x18\x04 \x01(\x0b\x32\x1b.blockdb.v1.UpsertConditionH\x00\x88\x01\x01\x12\x11\n\x04sync\x18\x05 \x01(\x08H\x01\x88\x01\x01\x12\x10\n\x08\x62lock_id\x18\x08 \x01(\tB\x0c\n\n_conditionB\x07\n\x05_sync\">\n\x13UpsertBlockResponse\x12\'\n\x06result\x18\x01 \x01(\x0b\x32\x17.blockdb.v1.WriteResult\"[\n\x13GetBlockRowsRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12 \n\x05\x62lock\x18\x02 \x01(\x0b\x32\x11.blockdb.v1.Block\x12\x10\n\x08\x62lock_id\x18\x03 \x01(\t\"=\n\x14GetBlockRowsResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"\\\n\x15\x42lockSubscribeRequest\x12\x11\n\ttable_ids\x18\x01 \x03(\t\x12\x1c\n\x0fstart_timestamp\x18\x02 \x01(\x03H\x00\x88\x01\x01\x42\x12\n\x10_start_timestamp\"]\n\x13\x42lockSubscribeEvent\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12 \n\x05\x62lock\x18\x02 \x01(\x0b\x32\x11.blockdb.v1.Block\x12\x12\n\ncreated_at\x18\x03 \x01(\x03\x32\xb7\x03\n\x10\x42lockReadService\x12\x45\n\x08GetEvent\x12\x1b.blockdb.v1.GetEventRequest\x1a\x1c.blockdb.v1.GetEventResponse\x12W\n\x0e\x42\x61tchGetEvents\x12!.blockdb.v1.BatchGetEventsRequest\x1a\".blockdb.v1.BatchGetEventsResponse\x12\x45\n\x08GetState\x12\x1b.blockdb.v1.GetStateRequest\x1a\x1c.blockdb.v1.GetStateResponse\x12W\n\x0e\x42\x61tchGetStates\x12!.blockdb.v1.BatchGetStatesRequest\x1a\".blockdb.v1.BatchGetStatesResponse\x12\x63\n\x12GetConsensusHeight\x12%.blockdb.v1.GetConsensusHeightRequest\x1a&.blockdb.v1.GetConsensusHeightResponse2c\n\x11\x42lockWriteService\x12N\n\x0bUpsertBlock\x12\x1e.blockdb.v1.UpsertBlockRequest\x1a\x1f.blockdb.v1.UpsertBlockResponse2g\n\x12L2BlockReadService\x12Q\n\x0cGetBlockRows\x12\x1f.blockdb.v1.GetBlockRowsRequest\x1a .blockdb.v1.GetBlockRowsResponse2j\n\x15\x42lockSubscribeService\x12Q\n\tSubscribe\x12!.blockdb.v1.BlockSubscribeRequest\x1a\x1f.blockdb.v1.BlockSubscribeEvent0\x01\x42:Z8github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,36 +33,44 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'block_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'Z8github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1'
-  _globals['_GETEVENTREQUEST']._serialized_start=41
-  _globals['_GETEVENTREQUEST']._serialized_end=155
-  _globals['_GETEVENTRESPONSE']._serialized_start=157
-  _globals['_GETEVENTRESPONSE']._serialized_end=214
-  _globals['_GETSTATEREQUEST']._serialized_start=216
-  _globals['_GETSTATEREQUEST']._serialized_end=330
-  _globals['_GETSTATERESPONSE']._serialized_start=332
-  _globals['_GETSTATERESPONSE']._serialized_end=389
-  _globals['_GETCONSENSUSHEIGHTREQUEST']._serialized_start=391
-  _globals['_GETCONSENSUSHEIGHTREQUEST']._serialized_end=436
-  _globals['_GETCONSENSUSHEIGHTRESPONSE']._serialized_start=438
-  _globals['_GETCONSENSUSHEIGHTRESPONSE']._serialized_end=492
-  _globals['_UPSERTBLOCKREQUEST']._serialized_start=495
-  _globals['_UPSERTBLOCKREQUEST']._serialized_end=698
-  _globals['_UPSERTBLOCKRESPONSE']._serialized_start=700
-  _globals['_UPSERTBLOCKRESPONSE']._serialized_end=762
-  _globals['_GETBLOCKROWSREQUEST']._serialized_start=764
-  _globals['_GETBLOCKROWSREQUEST']._serialized_end=837
-  _globals['_GETBLOCKROWSRESPONSE']._serialized_start=839
-  _globals['_GETBLOCKROWSRESPONSE']._serialized_end=900
-  _globals['_BLOCKSUBSCRIBEREQUEST']._serialized_start=902
-  _globals['_BLOCKSUBSCRIBEREQUEST']._serialized_end=994
-  _globals['_BLOCKSUBSCRIBEEVENT']._serialized_start=996
-  _globals['_BLOCKSUBSCRIBEEVENT']._serialized_end=1089
-  _globals['_BLOCKREADSERVICE']._serialized_start=1092
-  _globals['_BLOCKREADSERVICE']._serialized_end=1353
-  _globals['_BLOCKWRITESERVICE']._serialized_start=1355
-  _globals['_BLOCKWRITESERVICE']._serialized_end=1454
-  _globals['_L2BLOCKREADSERVICE']._serialized_start=1456
-  _globals['_L2BLOCKREADSERVICE']._serialized_end=1559
-  _globals['_BLOCKSUBSCRIBESERVICE']._serialized_start=1561
-  _globals['_BLOCKSUBSCRIBESERVICE']._serialized_end=1667
+  _globals['_GETEVENTREQUEST']._serialized_start=42
+  _globals['_GETEVENTREQUEST']._serialized_end=174
+  _globals['_GETEVENTRESPONSE']._serialized_start=176
+  _globals['_GETEVENTRESPONSE']._serialized_end=233
+  _globals['_BATCHGETEVENTSREQUEST']._serialized_start=235
+  _globals['_BATCHGETEVENTSREQUEST']._serialized_end=332
+  _globals['_BATCHGETEVENTSRESPONSE']._serialized_start=334
+  _globals['_BATCHGETEVENTSRESPONSE']._serialized_end=412
+  _globals['_GETSTATEREQUEST']._serialized_start=415
+  _globals['_GETSTATEREQUEST']._serialized_end=547
+  _globals['_GETSTATERESPONSE']._serialized_start=549
+  _globals['_GETSTATERESPONSE']._serialized_end=606
+  _globals['_BATCHGETSTATESREQUEST']._serialized_start=608
+  _globals['_BATCHGETSTATESREQUEST']._serialized_end=705
+  _globals['_BATCHGETSTATESRESPONSE']._serialized_start=707
+  _globals['_BATCHGETSTATESRESPONSE']._serialized_end=785
+  _globals['_GETCONSENSUSHEIGHTREQUEST']._serialized_start=787
+  _globals['_GETCONSENSUSHEIGHTREQUEST']._serialized_end=832
+  _globals['_GETCONSENSUSHEIGHTRESPONSE']._serialized_start=834
+  _globals['_GETCONSENSUSHEIGHTRESPONSE']._serialized_end=888
+  _globals['_UPSERTBLOCKREQUEST']._serialized_start=891
+  _globals['_UPSERTBLOCKREQUEST']._serialized_end=1112
+  _globals['_UPSERTBLOCKRESPONSE']._serialized_start=1114
+  _globals['_UPSERTBLOCKRESPONSE']._serialized_end=1176
+  _globals['_GETBLOCKROWSREQUEST']._serialized_start=1178
+  _globals['_GETBLOCKROWSREQUEST']._serialized_end=1269
+  _globals['_GETBLOCKROWSRESPONSE']._serialized_start=1271
+  _globals['_GETBLOCKROWSRESPONSE']._serialized_end=1332
+  _globals['_BLOCKSUBSCRIBEREQUEST']._serialized_start=1334
+  _globals['_BLOCKSUBSCRIBEREQUEST']._serialized_end=1426
+  _globals['_BLOCKSUBSCRIBEEVENT']._serialized_start=1428
+  _globals['_BLOCKSUBSCRIBEEVENT']._serialized_end=1521
+  _globals['_BLOCKREADSERVICE']._serialized_start=1524
+  _globals['_BLOCKREADSERVICE']._serialized_end=1963
+  _globals['_BLOCKWRITESERVICE']._serialized_start=1965
+  _globals['_BLOCKWRITESERVICE']._serialized_end=2064
+  _globals['_L2BLOCKREADSERVICE']._serialized_start=2066
+  _globals['_L2BLOCKREADSERVICE']._serialized_end=2169
+  _globals['_BLOCKSUBSCRIBESERVICE']._serialized_start=2171
+  _globals['_BLOCKSUBSCRIBESERVICE']._serialized_end=2277
 # @@protoc_insertion_point(module_scope)

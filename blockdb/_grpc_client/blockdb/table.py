@@ -11,7 +11,6 @@ and the matching channel is picked by kind.
 
 import blockdb._grpc_client as grpc_client  # noqa: F401  # injects the pb2 path
 
-import common_pb2  # noqa: E402
 import table_pb2  # noqa: E402
 import table_pb2_grpc  # noqa: E402
 import block_pb2  # noqa: E402
@@ -35,6 +34,8 @@ def get_row(table_id: str, row_id) -> dict:
 
 
 def batch_get_rows(table_id: str, row_ids) -> list:
+    """One entry per requested id, in request order; a miss is None."""
+    row_ids = list(row_ids)
     stub = connection.get_stub("table_read", table_pb2_grpc.TableReadServiceStub)
     req = table_pb2.BatchGetRowsRequest(
         table_id=table_id,
@@ -42,7 +43,7 @@ def batch_get_rows(table_id: str, row_ids) -> list:
     )
     # Rate-limited by the proxy (see rate_limit): waits and retries instead of failing the read.
     resp = rate_limit.call("BatchGetRows", lambda: stub.BatchGetRows(req))
-    return _serde.resultset_to_rows(resp.result)
+    return _align(resp, len(row_ids))
 
 
 def filter_rows(table_id: str, filters: str = "", order_by: str = "",
@@ -76,14 +77,13 @@ def scan(sql: str) -> list:
 
 # ---------- Table Write ----------
 
-def upsert_rows(table_id: str, rows: list, sync: bool = False, condition=None) -> str:
-    """With condition=(column, "if_smaller"|"if_larger") this uses the server-side conditional upsert."""
+def upsert_rows(table_id: str, rows: list, condition=None) -> str:
+    """With condition=(column, IF_SMALLER|IF_LARGER) this uses the server-side conditional upsert."""
     stub = connection.get_stub("table_write", table_pb2_grpc.TableWriteServiceStub)
     req = table_pb2.UpsertRowsRequest(
         table_id=table_id,
         rows=_serde.rows_to_writerows(rows),
         condition=_serde.build_upsert_condition(condition),
-        sync=sync,
     )
     # Rate-limited by the proxy (see rate_limit); a rejection never reached blockDB, so the retry
     # is not a second write.
@@ -91,12 +91,11 @@ def upsert_rows(table_id: str, rows: list, sync: bool = False, condition=None) -
     return resp.result.job_id
 
 
-def delete_rows(table_id: str, row_ids, sync: bool = False) -> str:
+def delete_rows(table_id: str, row_ids) -> str:
     stub = connection.get_stub("table_write", table_pb2_grpc.TableWriteServiceStub)
     req = table_pb2.DeleteRowsRequest(
         table_id=table_id,
         row_ids=[_serde.py_to_value(r) for r in row_ids],
-        sync=sync,
     )
     resp = stub.DeleteRows(req)
     return resp.result.job_id
@@ -104,14 +103,47 @@ def delete_rows(table_id: str, row_ids, sync: bool = False) -> str:
 
 # ---------- Block Read ----------
 
-def _block_pb(block) -> "common_pb2.Block":
-    pb = common_pb2.Block()
+def _block_id(block) -> str:
+    """Anchor -> the block id to send.
+
+    The wire takes a plain `block_id` and the server resolves the height and
+    timestamp behind it. A Block object is still accepted -- Subscribe yields
+    them, and get_block_rows takes one -- and contributes only its id, which is
+    all any of these calls ever needed from it.
+
+    An empty string means "no anchor", which reads the latest state.
+    """
     if block is None:
-        return pb
-    pb.block_id = getattr(block, "id", "") or ""
-    pb.height = getattr(block, "height", 0) or 0
-    pb.timestamp = getattr(block, "timestamp", "") or ""
-    return pb
+        return ""
+    if isinstance(block, str):
+        return block
+    return getattr(block, "id", "") or ""
+
+
+def _align(resp, requested: int) -> list:
+    """Batch read response -> one entry per requested id, in request order.
+
+    The server answers with the matched rows plus a `found` flag per requested
+    id; walking them together puts a None where an id had no row. A server that
+    does not report `found` cannot be aligned at all -- the rows carry no
+    request position -- so that is an error rather than a guess.
+    """
+    rows = _serde.resultset_to_rows(resp.result)
+    found = list(resp.found)
+    if len(found) != requested:
+        raise RuntimeError(
+            f"the server answered {len(found)} alignment flags for {requested} ids; "
+            "it is too old for get_many, which needs one flag per requested id"
+        )
+    out = []
+    cursor = 0
+    for hit in found:
+        if hit:
+            out.append(rows[cursor])
+            cursor += 1
+        else:
+            out.append(None)
+    return out
 
 
 def get_event(table_id: str, event_id, current_block=None) -> dict:
@@ -119,11 +151,26 @@ def get_event(table_id: str, event_id, current_block=None) -> dict:
     req = block_pb2.GetEventRequest(
         table_id=table_id,
         event_id=_serde.py_to_value(event_id),
-        current_block=_block_pb(current_block),
+        block_id=_block_id(current_block),
     )
     resp = stub.GetEvent(req)
     rows = _serde.resultset_to_rows(resp.result)
     return rows[0] if rows else None
+
+
+def batch_get_events(table_id: str, event_ids, current_block=None) -> list:
+    """One entry per requested event id, in request order; a miss is None."""
+    event_ids = list(event_ids)
+    stub = connection.get_stub("block_read", block_pb2_grpc.BlockReadServiceStub)
+    req = block_pb2.BatchGetEventsRequest(
+        table_id=table_id,
+        event_ids=[_serde.py_to_value(e) for e in event_ids],
+        block_id=_block_id(current_block),
+    )
+    # The proxy does not limit this one yet, but it is the same shape as BatchGetRows,
+    # which it does; the wrapper costs nothing until it starts.
+    resp = rate_limit.call("BatchGetEvents", lambda: stub.BatchGetEvents(req))
+    return _align(resp, len(event_ids))
 
 
 def get_consensus_height(table_id: str) -> int:
@@ -144,11 +191,26 @@ def get_state(table_id: str, state_id, current_block=None) -> dict:
     req = block_pb2.GetStateRequest(
         table_id=table_id,
         state_id=_serde.py_to_value(state_id),
-        current_block=_block_pb(current_block),
+        block_id=_block_id(current_block),
     )
     resp = stub.GetState(req)
     rows = _serde.resultset_to_rows(resp.result)
     return rows[0] if rows else None
+
+
+def batch_get_states(table_id: str, state_ids, current_block=None) -> list:
+    """One entry per requested state id, in request order; a miss is None."""
+    state_ids = list(state_ids)
+    stub = connection.get_stub("block_read", block_pb2_grpc.BlockReadServiceStub)
+    req = block_pb2.BatchGetStatesRequest(
+        table_id=table_id,
+        state_ids=[_serde.py_to_value(s) for s in state_ids],
+        block_id=_block_id(current_block),
+    )
+    # The proxy does not limit this one yet, but it is the same shape as BatchGetRows,
+    # which it does; the wrapper costs nothing until it starts.
+    resp = rate_limit.call("BatchGetStates", lambda: stub.BatchGetStates(req))
+    return _align(resp, len(state_ids))
 
 
 # ---------- L2 BlockRead ----------
@@ -158,20 +220,19 @@ def get_block_rows(table_id: str, block) -> list:
         "block_blockread",
         block_pb2_grpc.L2BlockReadServiceStub,
     )
-    req = block_pb2.GetBlockRowsRequest(table_id=table_id, block=_block_pb(block))
+    req = block_pb2.GetBlockRowsRequest(table_id=table_id, block_id=_block_id(block))
     resp = stub.GetBlockRows(req)
     return _serde.resultset_to_rows(resp.result)
 
 
 # ---------- Block Write ----------
 
-def upsert_block(table_id: str, block, rows: list, sync: bool = False) -> str:
+def upsert_block(table_id: str, block, rows: list) -> str:
     stub = connection.get_stub("block_write", block_pb2_grpc.BlockWriteServiceStub)
     req = block_pb2.UpsertBlockRequest(
         table_id=table_id,
-        block=_block_pb(block),
+        block_id=_block_id(block),
         rows=_serde.rows_to_writerows(rows),
-        sync=sync,
     )
     # Rate-limited by the proxy (see rate_limit); rejected before reaching blockDB, safe to retry.
     resp = rate_limit.call("UpsertBlock", lambda: stub.UpsertBlock(req))
@@ -189,16 +250,26 @@ def get_value(table_id: str, row_id: str, time_at: str) -> dict:
     return rows[0] if rows else None
 
 
+def batch_get_values(table_id: str, row_ids, time_at: str) -> list:
+    """One entry per requested row id, in request order; a miss is None."""
+    row_ids = [str(r) for r in row_ids]
+    stub = connection.get_stub("time_read", time_pb2_grpc.TimeReadServiceStub)
+    req = time_pb2.BatchGetValuesRequest(table_id=table_id, row_ids=row_ids, time_at=time_at)
+    # The proxy does not limit this one yet, but it is the same shape as BatchGetRows,
+    # which it does; the wrapper costs nothing until it starts.
+    resp = rate_limit.call("BatchGetValues", lambda: stub.BatchGetValues(req))
+    return _align(resp, len(row_ids))
+
+
 # ---------- Time Write ----------
 
-def upsert_time_rows(table_id: str, time_at: str, rows: list, sync: bool = False) -> str:
+def upsert_time_rows(table_id: str, time_at: str, rows: list) -> str:
     """Bulk upsert of many rows into one time bucket. A time_at inside a row is ignored by the server."""
     stub = connection.get_stub("time_write", time_pb2_grpc.TimeWriteServiceStub)
     req = time_pb2.UpsertTimeRowsRequest(
         table_id=table_id,
         time_at=time_at,
         rows=_serde.rows_to_writerows(rows),
-        sync=sync,
     )
     # Rate-limited by the proxy (see rate_limit); rejected before reaching blockDB, safe to retry.
     resp = rate_limit.call("UpsertTimeRows", lambda: stub.UpsertTimeRows(req))

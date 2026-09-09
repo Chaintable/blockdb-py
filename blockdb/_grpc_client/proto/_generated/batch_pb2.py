@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 import common_pb2 as common__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0b\x62\x61tch.proto\x12\nblockdb.v1\x1a\x0c\x63ommon.proto\"3\n\x1b\x42lockTableOverwriteStrategy\x12\x14\n\x0c\x62lock_bundle\x18\x01 \x01(\x03\"v\n\x19NormalTableUpsertStrategy\x12\x33\n\tcondition\x18\x01 \x01(\x0b\x32\x1b.blockdb.v1.UpsertConditionH\x00\x88\x01\x01\x12\x16\n\x0eupdate_columns\x18\x02 \x03(\tB\x0c\n\n_condition\"\x19\n\x17TimeTableUpsertStrategy\"\xf3\x01\n\x13InitWriteJobRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x42\n\x0f\x62lock_overwrite\x18\x02 \x01(\x0b\x32\'.blockdb.v1.BlockTableOverwriteStrategyH\x00\x12>\n\rnormal_upsert\x18\x03 \x01(\x0b\x32%.blockdb.v1.NormalTableUpsertStrategyH\x00\x12:\n\x0btime_upsert\x18\x04 \x01(\x0b\x32#.blockdb.v1.TimeTableUpsertStrategyH\x00\x42\n\n\x08strategy\"O\n\x14InitWriteJobResponse\x12\x0e\n\x06job_id\x18\x01 \x01(\t\x12\x10\n\x08\x64\x61ta_url\x18\x02 \x01(\t\x12\x15\n\rzstd_data_url\x18\x03 \x01(\t\"\x1d\n\x08\x46ileInfo\x12\x11\n\trow_count\x18\x01 \x01(\x03\"]\n\x15\x43ommitWriteJobRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0e\n\x06job_id\x18\x02 \x01(\t\x12\"\n\x04\x66ile\x18\x03 \x01(\x0b\x32\x14.blockdb.v1.FileInfo\"(\n\x16\x43ommitWriteJobResponse\x12\x0e\n\x06job_id\x18\x01 \x01(\t\"9\n\x15\x43\x61ncelWriteJobRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0e\n\x06job_id\x18\x02 \x01(\t\"(\n\x16\x43\x61ncelWriteJobResponse\x12\x0e\n\x06job_id\x18\x01 \x01(\t2\x98\x02\n\x11\x42\x61tchWriteService\x12Q\n\x0cInitWriteJob\x12\x1f.blockdb.v1.InitWriteJobRequest\x1a .blockdb.v1.InitWriteJobResponse\x12W\n\x0e\x43ommitWriteJob\x12!.blockdb.v1.CommitWriteJobRequest\x1a\".blockdb.v1.CommitWriteJobResponse\x12W\n\x0e\x43\x61ncelWriteJob\x12!.blockdb.v1.CancelWriteJobRequest\x1a\".blockdb.v1.CancelWriteJobResponseB:Z8github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1b\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0b\x62\x61tch.proto\x12\nblockdb.v1\x1a\x0c\x63ommon.proto\"3\n\x1b\x42lockTableOverwriteStrategy\x12\x14\n\x0c\x62lock_bundle\x18\x01 \x01(\x03\"d\n\x19NormalTableUpsertStrategy\x12\x33\n\tcondition\x18\x01 \x01(\x0b\x32\x1b.blockdb.v1.UpsertConditionH\x00\x88\x01\x01\x42\x0c\n\n_conditionJ\x04\x08\x02\x10\x03\"\x19\n\x17TimeTableUpsertStrategy\"\xf3\x01\n\x13InitWriteJobRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x42\n\x0f\x62lock_overwrite\x18\x02 \x01(\x0b\x32\'.blockdb.v1.BlockTableOverwriteStrategyH\x00\x12>\n\rnormal_upsert\x18\x03 \x01(\x0b\x32%.blockdb.v1.NormalTableUpsertStrategyH\x00\x12:\n\x0btime_upsert\x18\x04 \x01(\x0b\x32#.blockdb.v1.TimeTableUpsertStrategyH\x00\x42\n\n\x08strategy\"O\n\x14InitWriteJobResponse\x12\x0e\n\x06job_id\x18\x01 \x01(\t\x12\x10\n\x08\x64\x61ta_url\x18\x02 \x01(\t\x12\x15\n\rzstd_data_url\x18\x03 \x01(\t\"\x1d\n\x08\x46ileInfo\x12\x11\n\trow_count\x18\x01 \x01(\x03\"]\n\x15\x43ommitWriteJobRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0e\n\x06job_id\x18\x02 \x01(\t\x12\"\n\x04\x66ile\x18\x03 \x01(\x0b\x32\x14.blockdb.v1.FileInfo\"(\n\x16\x43ommitWriteJobResponse\x12\x0e\n\x06job_id\x18\x01 \x01(\t\"9\n\x15\x43\x61ncelWriteJobRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0e\n\x06job_id\x18\x02 \x01(\t\"(\n\x16\x43\x61ncelWriteJobResponse\x12\x0e\n\x06job_id\x18\x01 \x01(\t2\x98\x02\n\x11\x42\x61tchWriteService\x12Q\n\x0cInitWriteJob\x12\x1f.blockdb.v1.InitWriteJobRequest\x1a .blockdb.v1.InitWriteJobResponse\x12W\n\x0e\x43ommitWriteJob\x12!.blockdb.v1.CommitWriteJobRequest\x1a\".blockdb.v1.CommitWriteJobResponse\x12W\n\x0e\x43\x61ncelWriteJob\x12!.blockdb.v1.CancelWriteJobRequest\x1a\".blockdb.v1.CancelWriteJobResponseB:Z8github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -36,23 +36,23 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_BLOCKTABLEOVERWRITESTRATEGY']._serialized_start=41
   _globals['_BLOCKTABLEOVERWRITESTRATEGY']._serialized_end=92
   _globals['_NORMALTABLEUPSERTSTRATEGY']._serialized_start=94
-  _globals['_NORMALTABLEUPSERTSTRATEGY']._serialized_end=212
-  _globals['_TIMETABLEUPSERTSTRATEGY']._serialized_start=214
-  _globals['_TIMETABLEUPSERTSTRATEGY']._serialized_end=239
-  _globals['_INITWRITEJOBREQUEST']._serialized_start=242
-  _globals['_INITWRITEJOBREQUEST']._serialized_end=485
-  _globals['_INITWRITEJOBRESPONSE']._serialized_start=487
-  _globals['_INITWRITEJOBRESPONSE']._serialized_end=566
-  _globals['_FILEINFO']._serialized_start=568
-  _globals['_FILEINFO']._serialized_end=597
-  _globals['_COMMITWRITEJOBREQUEST']._serialized_start=599
-  _globals['_COMMITWRITEJOBREQUEST']._serialized_end=692
-  _globals['_COMMITWRITEJOBRESPONSE']._serialized_start=694
-  _globals['_COMMITWRITEJOBRESPONSE']._serialized_end=734
-  _globals['_CANCELWRITEJOBREQUEST']._serialized_start=736
-  _globals['_CANCELWRITEJOBREQUEST']._serialized_end=793
-  _globals['_CANCELWRITEJOBRESPONSE']._serialized_start=795
-  _globals['_CANCELWRITEJOBRESPONSE']._serialized_end=835
-  _globals['_BATCHWRITESERVICE']._serialized_start=838
-  _globals['_BATCHWRITESERVICE']._serialized_end=1118
+  _globals['_NORMALTABLEUPSERTSTRATEGY']._serialized_end=194
+  _globals['_TIMETABLEUPSERTSTRATEGY']._serialized_start=196
+  _globals['_TIMETABLEUPSERTSTRATEGY']._serialized_end=221
+  _globals['_INITWRITEJOBREQUEST']._serialized_start=224
+  _globals['_INITWRITEJOBREQUEST']._serialized_end=467
+  _globals['_INITWRITEJOBRESPONSE']._serialized_start=469
+  _globals['_INITWRITEJOBRESPONSE']._serialized_end=548
+  _globals['_FILEINFO']._serialized_start=550
+  _globals['_FILEINFO']._serialized_end=579
+  _globals['_COMMITWRITEJOBREQUEST']._serialized_start=581
+  _globals['_COMMITWRITEJOBREQUEST']._serialized_end=674
+  _globals['_COMMITWRITEJOBRESPONSE']._serialized_start=676
+  _globals['_COMMITWRITEJOBRESPONSE']._serialized_end=716
+  _globals['_CANCELWRITEJOBREQUEST']._serialized_start=718
+  _globals['_CANCELWRITEJOBREQUEST']._serialized_end=775
+  _globals['_CANCELWRITEJOBRESPONSE']._serialized_start=777
+  _globals['_CANCELWRITEJOBRESPONSE']._serialized_end=817
+  _globals['_BATCHWRITESERVICE']._serialized_start=820
+  _globals['_BATCHWRITESERVICE']._serialized_end=1100
 # @@protoc_insertion_point(module_scope)

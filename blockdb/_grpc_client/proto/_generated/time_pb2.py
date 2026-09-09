@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 import common_pb2 as common__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\ntime.proto\x12\nblockdb.v1\x1a\x0c\x63ommon.proto\"D\n\x0fGetValueRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0e\n\x06row_id\x18\x02 \x01(\t\x12\x0f\n\x07time_at\x18\x03 \x01(\t\"9\n\x10GetValueResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"\xbd\x01\n\x15UpsertTimeRowsRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0f\n\x07time_at\x18\x02 \x01(\t\x12\"\n\x04rows\x18\x03 \x03(\x0b\x32\x14.blockdb.v1.WriteRow\x12\x33\n\tcondition\x18\x04 \x01(\x0b\x32\x1b.blockdb.v1.UpsertConditionH\x00\x88\x01\x01\x12\x11\n\x04sync\x18\x05 \x01(\x08H\x01\x88\x01\x01\x42\x0c\n\n_conditionB\x07\n\x05_sync\"A\n\x16UpsertTimeRowsResponse\x12\'\n\x06result\x18\x01 \x01(\x0b\x32\x17.blockdb.v1.WriteResult2X\n\x0fTimeReadService\x12\x45\n\x08GetValue\x12\x1b.blockdb.v1.GetValueRequest\x1a\x1c.blockdb.v1.GetValueResponse2k\n\x10TimeWriteService\x12W\n\x0eUpsertTimeRows\x12!.blockdb.v1.UpsertTimeRowsRequest\x1a\".blockdb.v1.UpsertTimeRowsResponseB:Z8github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1b\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\ntime.proto\x12\nblockdb.v1\x1a\x0c\x63ommon.proto\"D\n\x0fGetValueRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0e\n\x06row_id\x18\x02 \x01(\t\x12\x0f\n\x07time_at\x18\x03 \x01(\t\"9\n\x10GetValueResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\"K\n\x15\x42\x61tchGetValuesRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0f\n\x07row_ids\x18\x02 \x03(\t\x12\x0f\n\x07time_at\x18\x03 \x01(\t\"N\n\x16\x42\x61tchGetValuesResponse\x12%\n\x06result\x18\x01 \x01(\x0b\x32\x15.blockdb.v1.ResultSet\x12\r\n\x05\x66ound\x18\x02 \x03(\x08\"\xbd\x01\n\x15UpsertTimeRowsRequest\x12\x10\n\x08table_id\x18\x01 \x01(\t\x12\x0f\n\x07time_at\x18\x02 \x01(\t\x12\"\n\x04rows\x18\x03 \x03(\x0b\x32\x14.blockdb.v1.WriteRow\x12\x33\n\tcondition\x18\x04 \x01(\x0b\x32\x1b.blockdb.v1.UpsertConditionH\x00\x88\x01\x01\x12\x11\n\x04sync\x18\x05 \x01(\x08H\x01\x88\x01\x01\x42\x0c\n\n_conditionB\x07\n\x05_sync\"A\n\x16UpsertTimeRowsResponse\x12\'\n\x06result\x18\x01 \x01(\x0b\x32\x17.blockdb.v1.WriteResult2\xb1\x01\n\x0fTimeReadService\x12\x45\n\x08GetValue\x12\x1b.blockdb.v1.GetValueRequest\x1a\x1c.blockdb.v1.GetValueResponse\x12W\n\x0e\x42\x61tchGetValues\x12!.blockdb.v1.BatchGetValuesRequest\x1a\".blockdb.v1.BatchGetValuesResponse2k\n\x10TimeWriteService\x12W\n\x0eUpsertTimeRows\x12!.blockdb.v1.UpsertTimeRowsRequest\x1a\".blockdb.v1.UpsertTimeRowsResponseB:Z8github.com/Chaintable/blockdb/proto/blockdb/v1;blockdbv1b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -37,12 +37,16 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_GETVALUEREQUEST']._serialized_end=108
   _globals['_GETVALUERESPONSE']._serialized_start=110
   _globals['_GETVALUERESPONSE']._serialized_end=167
-  _globals['_UPSERTTIMEROWSREQUEST']._serialized_start=170
-  _globals['_UPSERTTIMEROWSREQUEST']._serialized_end=359
-  _globals['_UPSERTTIMEROWSRESPONSE']._serialized_start=361
-  _globals['_UPSERTTIMEROWSRESPONSE']._serialized_end=426
-  _globals['_TIMEREADSERVICE']._serialized_start=428
-  _globals['_TIMEREADSERVICE']._serialized_end=516
-  _globals['_TIMEWRITESERVICE']._serialized_start=518
-  _globals['_TIMEWRITESERVICE']._serialized_end=625
+  _globals['_BATCHGETVALUESREQUEST']._serialized_start=169
+  _globals['_BATCHGETVALUESREQUEST']._serialized_end=244
+  _globals['_BATCHGETVALUESRESPONSE']._serialized_start=246
+  _globals['_BATCHGETVALUESRESPONSE']._serialized_end=324
+  _globals['_UPSERTTIMEROWSREQUEST']._serialized_start=327
+  _globals['_UPSERTTIMEROWSREQUEST']._serialized_end=516
+  _globals['_UPSERTTIMEROWSRESPONSE']._serialized_start=518
+  _globals['_UPSERTTIMEROWSRESPONSE']._serialized_end=583
+  _globals['_TIMEREADSERVICE']._serialized_start=586
+  _globals['_TIMEREADSERVICE']._serialized_end=763
+  _globals['_TIMEWRITESERVICE']._serialized_start=765
+  _globals['_TIMEWRITESERVICE']._serialized_end=872
 # @@protoc_insertion_point(module_scope)

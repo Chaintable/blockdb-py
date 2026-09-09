@@ -40,7 +40,12 @@ message BatchGetRowsRequest {
 }
 
 message BatchGetRowsResponse {
+  // Only the ids that matched, ordered by their position in the request.
   ResultSet result = 1;
+  // One entry per requested id, in request order. Walk `found` and `result.rows`
+  // together: every true consumes the next row. An older server leaves this
+  // empty, which means "no alignment information", not "nothing matched".
+  repeated bool found = 2;
 }
 
 message FilterRowsRequest {
