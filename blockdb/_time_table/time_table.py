@@ -11,7 +11,6 @@ server's business.
 """
 
 from blockdb._grpc_client import blockdb as _client
-from blockdb._rows import require_uniform_columns as _require_uniform_columns
 from blockdb._time_str import to_rfc3339 as _to_rfc3339
 
 
@@ -69,8 +68,12 @@ class TimeTable:
 
         **True means the job was submitted, not that the data is stored**, and a rejected job
         records no reason anywhere.
+
+        rows may be a generator, and is streamed rather than materialised: a backfill sized at a
+        million points should not have to hold them all twice. The fixed three-column schema is
+        checked point by point on the way out.
         """
-        _client.batch_upsert_time_rows(self.name, _require_uniform_columns(rows))
+        _client.batch_upsert_time_rows(self.name, rows)
         return True
 
     @property
