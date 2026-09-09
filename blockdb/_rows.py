@@ -5,10 +5,9 @@ def require_uniform_columns(rows):
     """Materialise rows and require every one of them to carry the same columns.
 
     A bulk write has no per-row column list on the wire: the server reads the columns to update off
-    the **first** row. So a later row with fewer columns silently leaves the missing ones at their
-    stored values, and one with an extra column fails the whole job -- and a failed job records no
-    reason anywhere, leaving nothing to debug from. Both become an error here, before anything is
-    uploaded.
+    the **first** row and rejects any later row whose columns differ. Checking it here too turns
+    that into an error at the call site, before an upload and an asynchronous import that would
+    only fail afterwards.
 
     Returns the rows as a list, since a generator could not be inspected and then written.
     """

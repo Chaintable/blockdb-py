@@ -224,9 +224,9 @@ def batch_upsert_block_bundle(table_id: str, bundle: int, rows) -> str:
 def batch_upsert_rows(table_id: str, rows, condition=None) -> str:
     """Bulk upsert for a normal (L1) table: again init -> upload -> commit, returning the job_id.
 
-    The server infers the non-id columns to update from the **first** row, so every row has to
-    carry the same columns; NormalTable.batch_write checks that before calling in, since a job that
-    violates it either writes the wrong columns or fails without recording a reason.
+    The server infers the non-id columns to update from the **first** row and rejects any later
+    row whose columns differ; NormalTable.batch_write checks the same thing up front so the
+    mismatch is reported before anything is uploaded.
     """
     payload, row_count = encode_rows(rows)
     job_id, data_url = init_write_job(

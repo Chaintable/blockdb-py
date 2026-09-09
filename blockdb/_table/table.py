@@ -76,10 +76,10 @@ class NormalTable:
         **True means the job was submitted, not that the data is stored.** The import runs
         asynchronously on the server and its result is not available here.
 
-        Every row must carry the same set of columns: the server infers the columns to update from
-        the first row, so a row that carries fewer would silently keep its remaining columns at
-        their stored values, and one that carries more fails the whole job. That is checked here so
-        it surfaces as an error on the spot rather than as a job that quietly did the wrong thing.
+        Every row must carry the same set of columns: the server takes the columns to update from
+        the first row and rejects any later row that differs. It is checked here too so a mismatch
+        surfaces at the call site, rather than minutes later as a job that failed after uploading
+        everything.
         """
         rows = _require_uniform_columns(rows)
         _client.batch_upsert_rows(self.name, rows, _normalize_condition(condition))
