@@ -355,6 +355,32 @@ for rid, row in zip(ids, rows):
 rows = [events.get(i) for i in ids]
 ```
 
+### 限流：每个 instance 每秒 100 次批量调用
+
+proxy 给这几个"一次搬一批数据"的接口装了个闸门，**每个 instance 每秒放行 100 次**，超了当场拒：
+
+`upsert_rows` / `upsert_block` / `upsert_time_rows` / `batch_get_rows`，以及 batch write 三步里的第一步（`batch_upsert_rows` 等内部会调）。
+
+**你不用管**。被拒的调用根本没走到 blockDB（没写进去、也没建 job），SDK 会自己等一下重来，所以：
+
+- 你的代码不会看到报错，只会觉得"跑得比我发得慢"——这就是闸门在起作用，数据一行不会丢；
+- 闸门是每 10ms 放一个名额，所以两个线程前后脚发就可能撞上，**属于正常现象，不是出错**；
+- 等超过 5 秒还没过去，会往 stderr 打一行提示，免得看起来像卡死。
+
+真要调，只有两个方向：
+
+```python
+# 1) 少发几次、每次多带点行（最有效）
+t.upsert_rows(rows)            # ✅ 一次 500 行
+for r in rows: t.upsert_rows([r])   # ❌ 500 次调用，全在抢名额
+
+# 2) 等不起就把等待上限调小（默认 300 秒，设 0 = 一直等）
+#    超时后原样抛出 FAILED_PRECONDITION: rate limit exceeded
+# export BLOCKDB_RATE_LIMIT_WAIT_S=60
+```
+
+> 注意跟**账号级限流**不是一回事：那个报 `RESOURCE_EXHAUSTED` + `throttled for ...`，按账号跨 instance 算、跟付费挂钩；这个只是本 instance 的瞬时速率闸门，毫秒级就放开。
+
 ---
 
 ## 🧪 Debug 模式（写入预演 / 不落库）
