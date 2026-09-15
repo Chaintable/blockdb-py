@@ -39,7 +39,7 @@ import batch_pb2  # noqa: E402
 import batch_pb2_grpc  # noqa: E402
 
 from blockdb._grpc_client import connection  # noqa: E402
-from blockdb._grpc_client import rate_limit  # noqa: E402
+from blockdb._grpc_client import backpressure  # noqa: E402
 from blockdb._grpc_client.blockdb import _serde  # noqa: E402
 from blockdb._time_str import to_rfc3339 as _to_rfc3339  # noqa: E402
 
@@ -185,9 +185,10 @@ def init_write_job(table_id: str, strategy: str, bundle=None, condition=None):
         req.time_upsert.SetInParent()  # an empty message, but the oneof still has to be selected
     else:
         raise ValueError(f"unknown batch write strategy: {strategy!r}")
-    # Rate-limited by the proxy (see rate_limit). A rejection means no job was created at all --
-    # unlike a failure further along, it leaves nothing prepared behind to expire.
-    resp = rate_limit.call("InitWriteJob", lambda: _stub().InitWriteJob(req))
+    # Rate-limited by the proxy (see backpressure). A rejection means no job was created at
+    # all -- unlike a failure further along, it leaves nothing prepared behind to expire.
+    # Batch write does not go through the async queue, so the queue signal cannot appear here.
+    resp = backpressure.call("InitWriteJob", lambda: _stub().InitWriteJob(req))
     return resp.job_id, resp.data_url
 
 

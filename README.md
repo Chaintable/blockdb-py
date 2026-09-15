@@ -355,31 +355,39 @@ for rid, row in zip(ids, rows):
 rows = [events.get(i) for i in ids]
 ```
 
-### 限流：每个 instance 每秒 100 次批量调用
+### 写太快会怎样：三种"慢一点"信号
 
-proxy 给这几个"一次搬一批数据"的接口装了个闸门，**每个 instance 每秒放行 100 次**，超了当场拒：
+写入路径上有三个地方会说"你发太快了，等一下"。**三个都不是出错，也都没写进去任何东西**——都是在真正动手写之前就被挡回来的，所以重试不会写重、不会建重复 job。**SDK 会自己等、自己重发，你的代码看不到报错**，只会觉得"跑得比我发得慢"。
 
-`upsert_rows` / `upsert_block` / `upsert_time_rows` / `batch_get_rows`，以及 batch write 三步里的第一步（`batch_upsert_rows` 等内部会调）。
+| 谁拦的 | 长什么样 | 多久放开 | 等待上限（env） |
+|---|---|---|---|
+| **proxy 每秒名额**：每个 instance 每秒 100 次批量调用 | `FAILED_PRECONDITION: rate limit exceeded` | 10 毫秒 | `BLOCKDB_RATE_LIMIT_WAIT_S`（默认 300 秒） |
+| **服务端写队列积压**：这张表的异步写队列满了 | `RESOURCE_EXHAUSTED: async queue ... limit exceeded` | 几秒到几分钟 | `BLOCKDB_WRITE_QUEUE_WAIT_S`（默认 600 秒） |
+| **账号额度窗口**：按账号算的付费速率窗口 | `RESOURCE_EXHAUSTED: throttled for ...` | 窗口自己滑过去 | `BLOCKDB_THROTTLE_WAIT_S`（默认 300 秒） |
 
-**你不用管**。被拒的调用根本没走到 blockDB（没写进去、也没建 job），SDK 会自己等一下重来，所以：
+设 `0` = 一直等。**等过了上限还没放开，就原样抛出上面那个错误**（错误码不变，你原来 `except` 的写法照旧生效）——那种情况已经不是"慢一点"，多半是服务端真卡住了，报出来比干等着强。等超过 5 秒会往 stderr 打一行提示，免得看起来像卡死。
 
-- 你的代码不会看到报错，只会觉得"跑得比我发得慢"——这就是闸门在起作用，数据一行不会丢；
-- 闸门是每 10ms 放一个名额，所以两个线程前后脚发就可能撞上，**属于正常现象，不是出错**；
-- 等超过 5 秒还没过去，会往 stderr 打一行提示，免得看起来像卡死。
+#### 第二种最值得说：写队列积压
 
-真要调，只有两个方向：
+`upsert_rows` / `upsert_block` / `upsert_time_rows` 都是**异步写**：服务端把你这一整个请求先放进内存队列，再由少数几个 worker 慢慢刷进库。队列**按表分配额**，所以这个错误的意思很具体——
+
+> **这张表正在被写得比它能刷进库的速度快。** 不是你的数据有问题，也不是你一个人的锅：同一张表所有人的写入共用这份配额。
+
+SDK 的处理方式是**按表整体降速**：任何一个线程撞上积压，这张表上所有线程在发下一个请求前都会先等一会儿，等到写成功了再逐步放开。这比"各自重试"有用得多——8 个线程遇到 2 秒积压，实测各自重试会往服务端打 **3983 次**注定被拒的请求（服务端还得把每个 500 行的请求反序列化一遍才发现队列满），整体降速后只有 **23 次**。
+
+回填这类长任务尤其注意：**别在 `except` 里自己写"重试 6 次、每次隔 2 秒"然后放弃**。队列积压清不掉 12 秒，这么写等于把一个能自己缓过来的情况变成整个任务挂掉。交给 SDK 等就行；真要控制，改 `BLOCKDB_WRITE_QUEUE_WAIT_S`。
+
+#### 发得更聪明一点
 
 ```python
-# 1) 少发几次、每次多带点行（最有效）
-t.upsert_rows(rows)            # ✅ 一次 500 行
-for r in rows: t.upsert_rows([r])   # ❌ 500 次调用，全在抢名额
+# 少发几次、每次多带点行（对 proxy 名额最有效）
+t.upsert_rows(rows)                  # ✅ 一次 500 行
+for r in rows: t.upsert_rows([r])    # ❌ 500 次调用，全在抢名额
 
-# 2) 等不起就把等待上限调小（默认 300 秒，设 0 = 一直等）
-#    超时后原样抛出 FAILED_PRECONDITION: rate limit exceeded
-# export BLOCKDB_RATE_LIMIT_WAIT_S=60
+# 但对「写队列积压」，更大的批不解决问题——队列是按字节算的。
+# 真正有用的是同一张表别开太多线程，或者大批量回填改走 batch_write（走 S3，不进这个队列）。
+t.batch_write(rows)
 ```
-
-> 注意跟**账号级限流**不是一回事：那个报 `RESOURCE_EXHAUSTED` + `throttled for ...`，按账号跨 instance 算、跟付费挂钩；这个只是本 instance 的瞬时速率闸门，毫秒级就放开。
 
 ---
 
