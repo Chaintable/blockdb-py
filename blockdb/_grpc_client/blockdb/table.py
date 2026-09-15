@@ -19,7 +19,7 @@ import time_pb2  # noqa: E402
 import time_pb2_grpc  # noqa: E402
 
 from blockdb._grpc_client import connection  # noqa: E402
-from blockdb._grpc_client import rate_limit  # noqa: E402
+from blockdb._grpc_client import backpressure  # noqa: E402
 from blockdb._grpc_client.blockdb import _serde  # noqa: E402
 
 
@@ -41,8 +41,8 @@ def batch_get_rows(table_id: str, row_ids) -> list:
         table_id=table_id,
         row_ids=[_serde.py_to_value(r) for r in row_ids],
     )
-    # Rate-limited by the proxy (see rate_limit): waits and retries instead of failing the read.
-    resp = rate_limit.call("BatchGetRows", lambda: stub.BatchGetRows(req))
+    # Rate-limited by the proxy (see backpressure): waits and retries instead of failing the read.
+    resp = backpressure.call("BatchGetRows", lambda: stub.BatchGetRows(req))
     return _align(resp, len(row_ids))
 
 
@@ -85,9 +85,9 @@ def upsert_rows(table_id: str, rows: list, condition=None) -> str:
         rows=_serde.rows_to_writerows(rows),
         condition=_serde.build_upsert_condition(condition),
     )
-    # Rate-limited by the proxy (see rate_limit); a rejection never reached blockDB, so the retry
-    # is not a second write.
-    resp = rate_limit.call("UpsertRows", lambda: stub.UpsertRows(req))
+    # Waits out the proxy's rate limit and the server's per-table write queue (see backpressure);
+    # both reject before anything is written, so the retry is not a second write.
+    resp = backpressure.call("UpsertRows", lambda: stub.UpsertRows(req), table_id=table_id)
     return resp.result.job_id
 
 
@@ -169,7 +169,7 @@ def batch_get_events(table_id: str, event_ids, current_block=None) -> list:
     )
     # The proxy does not limit this one yet, but it is the same shape as BatchGetRows,
     # which it does; the wrapper costs nothing until it starts.
-    resp = rate_limit.call("BatchGetEvents", lambda: stub.BatchGetEvents(req))
+    resp = backpressure.call("BatchGetEvents", lambda: stub.BatchGetEvents(req))
     return _align(resp, len(event_ids))
 
 
@@ -209,7 +209,7 @@ def batch_get_states(table_id: str, state_ids, current_block=None) -> list:
     )
     # The proxy does not limit this one yet, but it is the same shape as BatchGetRows,
     # which it does; the wrapper costs nothing until it starts.
-    resp = rate_limit.call("BatchGetStates", lambda: stub.BatchGetStates(req))
+    resp = backpressure.call("BatchGetStates", lambda: stub.BatchGetStates(req))
     return _align(resp, len(state_ids))
 
 
@@ -234,8 +234,9 @@ def upsert_block(table_id: str, block, rows: list) -> str:
         block_id=_block_id(block),
         rows=_serde.rows_to_writerows(rows),
     )
-    # Rate-limited by the proxy (see rate_limit); rejected before reaching blockDB, safe to retry.
-    resp = rate_limit.call("UpsertBlock", lambda: stub.UpsertBlock(req))
+    # Waits out the proxy's rate limit and the server's per-table write queue (see
+    # backpressure); both reject before reaching the write itself, so a retry is safe.
+    resp = backpressure.call("UpsertBlock", lambda: stub.UpsertBlock(req), table_id=table_id)
     return resp.result.job_id
 
 
@@ -257,7 +258,7 @@ def batch_get_values(table_id: str, row_ids, time_at: str) -> list:
     req = time_pb2.BatchGetValuesRequest(table_id=table_id, row_ids=row_ids, time_at=time_at)
     # The proxy does not limit this one yet, but it is the same shape as BatchGetRows,
     # which it does; the wrapper costs nothing until it starts.
-    resp = rate_limit.call("BatchGetValues", lambda: stub.BatchGetValues(req))
+    resp = backpressure.call("BatchGetValues", lambda: stub.BatchGetValues(req))
     return _align(resp, len(row_ids))
 
 
@@ -271,6 +272,8 @@ def upsert_time_rows(table_id: str, time_at: str, rows: list) -> str:
         time_at=time_at,
         rows=_serde.rows_to_writerows(rows),
     )
-    # Rate-limited by the proxy (see rate_limit); rejected before reaching blockDB, safe to retry.
-    resp = rate_limit.call("UpsertTimeRows", lambda: stub.UpsertTimeRows(req))
+    # Waits out the proxy's rate limit and the server's per-table write queue (see
+    # backpressure); both reject before reaching the write itself, so a retry is safe.
+    resp = backpressure.call("UpsertTimeRows", lambda: stub.UpsertTimeRows(req),
+                             table_id=table_id)
     return resp.result.job_id
