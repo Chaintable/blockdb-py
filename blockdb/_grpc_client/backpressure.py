@@ -1,10 +1,10 @@
-"""Waiting out the three ways blockDB says "slow down".
+"""Waiting out the two ways blockDB says "slow down".
 
-Three different rejections arrive on the write and batch-read RPCs, from three different layers,
-and all three mean the same thing: *the system is asking this caller to go slower right now*. None
-of them means the call was malformed, and -- this is what makes waiting correct rather than
-merely convenient -- **none of them wrote anything**. Each is decided before the request reaches
-the code that would have done the work, so a retry is not a second write and not a duplicate job.
+Two rejections arrive on the write and batch-read RPCs, from two different layers, and both mean
+the same thing: *the system is asking this caller to go slower right now*. Neither means the call
+was malformed, and -- this is what makes waiting correct rather than merely convenient --
+**neither wrote anything**. Both are decided before the request reaches the code that would have
+done the work, so a retry is not a second write and not a duplicate job.
 
     1. The proxy's per-instance rate limit  FAILED_PRECONDITION "rate limit exceeded"
        100 requests/s per instance, per RPC, burst 1 (proxy/ingress/internal/blockdb/*.go). Rejected
@@ -18,29 +18,25 @@ the code that would have done the work, so a retry is not a second write and not
        milliseconds, and the quota is shared by everyone writing that table, not just this
        instance.
 
-    3. The account's usage window         RESOURCE_EXHAUSTED "throttled for <op> on service <svc>"
-       The paid rate window, enforced per account across instances (proxy authorizer.go). A
-       sliding window, so the allowance grows back on its own. Same policy as blockx-py takes on
-       ReserveWorkerSlot: wait, do not stop the user's run over it.
-
-**Match on the message, never on the code alone.** Both RESOURCE_EXHAUSTED shapes above share a
-code with failures that are permanent (and FAILED_PRECONDITION carries "slot not in ALLOCATED
-state", a dead slot). Retrying those for minutes would be much worse than reporting them, so an
-unrecognised message always propagates on the spot.
+**Match on the message, never on the code alone.** Every code here is shared with failures that
+are permanent: RESOURCE_EXHAUSTED also carries the account's paid rate window ("throttled for
+<op> on service <svc>") and a backend's capacity ("all candidates rejected"), FAILED_PRECONDITION
+also carries a dead slot ("slot not in ALLOCATED state"). Retrying those for minutes would be
+much worse than reporting them, so an unrecognised message always propagates on the spot --
+including the account's window, which is a usage decision and not this module's business.
 
 ## Why a shared gate and not just a retry loop
 
-A retry loop only slows down the thread that was rejected. But signals 2 and 3 are about a
-resource *shared by every thread in the process* -- one table's queue, one account's window -- so
-if one writer is being turned away, all of them are about to be. Left to retry individually they
-keep arriving at full speed and the server spends its time parsing and rejecting requests it
-cannot accept, which is not free: the whole payload, rows included, is deserialised before the
-limit is even looked at.
+A retry loop only slows down the thread that was rejected. But the write queue is a resource
+*shared by every thread in the process* -- one table, one quota -- so if one writer is being
+turned away, all of them are about to be. Left to retry individually they keep arriving at full
+speed and the server spends its time parsing and rejecting requests it cannot accept, which is
+not free: the whole payload, rows included, is deserialised before the limit is even looked at.
 
 So rejections widen a `_gate` keyed on what actually backs up (the table for the queue, the RPC
-for the other two), every caller waits out the current gate *before* sending, and successes decay
-it back to zero. That is plain AIMD: the fleet of writer threads settles at roughly the rate the
-server is willing to take, without anyone having to configure a rate. Jitter keeps the threads
+for the proxy's limiter), every caller waits out the current gate *before* sending, and successes
+decay it back to zero. That is plain AIMD: the fleet of writer threads settles at roughly the rate
+the server is willing to take, without anyone having to configure a rate. Jitter keeps the threads
 from re-colliding in lockstep -- they are, by construction, all waiting on the same thing at the
 same moment.
 
@@ -117,22 +113,7 @@ _WRITE_QUEUE_FULL = _Signal(
            "write queue; writing it from fewer threads at once is what makes this stop.",
 )
 
-_ACCOUNT_THROTTLED = _Signal(
-    name="account rate window",
-    code=grpc.StatusCode.RESOURCE_EXHAUSTED,
-    # The proxy's wording (authorizer.go), and the only thing that tells this apart from the
-    # capacity-shaped RESOURCE_EXHAUSTED the backends send.
-    markers=("throttled for ",),
-    min_wait_s=0.5,
-    max_wait_s=30.0,
-    budget_env="BLOCKDB_THROTTLE_WAIT_S",
-    default_budget_s=300.0,
-    per_table=False,
-    advice="This is the account's rate window, not a failure; the allowance grows back on its "
-           "own.",
-)
-
-_SIGNALS = (_PROXY_RATE_LIMIT, _WRITE_QUEUE_FULL, _ACCOUNT_THROTTLED)
+_SIGNALS = (_PROXY_RATE_LIMIT, _WRITE_QUEUE_FULL)
 
 
 def classify(err) -> Optional[_Signal]:
