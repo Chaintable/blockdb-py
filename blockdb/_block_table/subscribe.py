@@ -15,6 +15,10 @@ Typical usage:
 Design: it yields `(table_id, block)` rather than a bare `Block` because the multi-table case
 needs table_id to align; `created_at` is Subscribe's internal reconnect cursor and is not yielded.
 
+The server also announces a block as READABLE before it is committed (early read). Those events
+are **dropped unless `early_read=True`**, so listen() delivers the same stream it always did;
+`listen_events()` is the opt-in form that also reports which kind each event is.
+
 **listen() is long-running and only ends on close() (or when the consumer closes the generator).**
 A broken stream is reconnected: the server ending a stream cleanly (idle timeout, restart,
 rebalance all do) is no different from an error -- both only mean "this connection is gone", not
@@ -33,6 +37,7 @@ import threading
 import time
 
 from blockdb._grpc_client import blockdb as _client
+from blockdb._grpc_client.blockdb.events import KIND_COMMITTED, KIND_READABLE
 from blockdb._block_table.block import Block
 from blockdb._time_str import to_epoch as _to_epoch
 
@@ -48,7 +53,13 @@ CURSOR_MAX_AGE_S = 30 * 60
 
 
 class Subscribe:
-    def __init__(self, tables=None, start_at=None):
+    # Event kinds, for consumers of listen_events(). COMMITTED means the block is committed to
+    # the database; READABLE means it can already be read (from the server's cache) but is not
+    # committed yet.
+    COMMITTED = KIND_COMMITTED
+    READABLE = KIND_READABLE
+
+    def __init__(self, tables=None, start_at=None, early_read=False):
         """`start_at` is the starting cursor; `None` starts from the newest event.
 
         Two spellings are accepted: a **time string** (RFC3339 `'2026-08-17T00:00:00Z'` / `+08:00`,
@@ -58,9 +69,16 @@ class Subscribe:
         `block.timestamp` is RFC3339. This used to take an int only, and passing a string blew up
         inside `listen()` with the cryptic
         `'<' not supported between instances of 'str' and 'int'`.
+
+        `early_read` opts in to the server's READABLE events, which announce a block as soon as it
+        can be read rather than once it is committed (a few hundred milliseconds earlier). **It is
+        off by default and the events are dropped here**, so every existing consumer keeps seeing
+        exactly the stream it saw before the server started sending them. Turn it on and both kinds
+        are delivered -- see listen_events() for what that obliges the consumer to do.
         """
         self.tables = tables or []
         self.start_at = _to_epoch(start_at)
+        self.early_read = early_read
         self._call = None       # the current underlying gRPC call; close() uses it to stop a blocked recv
         self._stop = threading.Event()   # set = stop reconnecting (and wake up anything waiting in backoff)
 
@@ -100,6 +118,28 @@ class Subscribe:
 
     def listen(self):
         """Long-running yield of `(table_id, Block)`; a broken stream is retried with backoff until close()."""
+        for table_id, block, _kind in self.listen_events():
+            yield table_id, block
+
+    def listen_events(self):
+        """Same stream as listen(), as `(table_id, Block, kind)`.
+
+        With `early_read` off this only ever yields COMMITTED, so it is listen() plus a constant.
+        With it on, **a block arrives twice**: once as READABLE and once as COMMITTED, in either
+        order, and either one may be missing or repeated. Two rules for the consumer:
+
+        - **Whichever arrives first wins, and dedupe by height yourself.** COMMITTED already
+          implies readable, so there is nothing to gain by waiting for READABLE -- and waiting for
+          it would silently skip blocks, because oversized trace blocks skip the server's cache and
+          only ever get a COMMITTED.
+        - **Dedupe the work, not the watermark.** COMMITTED is the only thing that moves a table's
+          consensus height, so every COMMITTED must still refresh it even when that height was
+          already processed off a READABLE. Swallowing the second event wholesale stalls the
+          watermark, and with it every downstream that depends on the table (see Aligned).
+
+        Unknown kinds are dropped rather than treated as COMMITTED: a future kind will mean
+        something we do not implement, and guessing it is a block event would submit work twice.
+        """
         start = self.start_at
         table_ids = self._table_ids()
         wait = RECONNECT_MIN_S
@@ -111,10 +151,20 @@ class Subscribe:
                 try:
                     for ev in _client.subscribe_l2(table_ids, start,
                                                    self._remember_call):
-                        if ev.created_at:
+                        kind = getattr(ev, "kind", KIND_COMMITTED)
+                        # The cursor only follows COMMITTED. READABLE arrives first for the same
+                        # block, so letting it advance the cursor would park it past a COMMITTED
+                        # that has not been delivered yet -- and a reconnect replaying from there
+                        # would never deliver it, losing that height's watermark refresh. Lagging
+                        # the cursor only costs a few replayed events, which dedupe absorbs.
+                        if ev.created_at and kind == KIND_COMMITTED:
                             start = ev.created_at   # reconnect cursor: resume after the last event
                         wait = RECONNECT_MIN_S      # an event means this connection is fine, reset the backoff
-                        yield ev.table_id, Block.from_block_data(ev.block)
+                        if kind == KIND_READABLE and not self.early_read:
+                            continue
+                        if kind not in (KIND_COMMITTED, KIND_READABLE):
+                            continue
+                        yield ev.table_id, Block.from_block_data(ev.block), kind
                     why = "the server ended the subscription stream normally"
                 except Exception as e:   # noqa: BLE001 -- any exception only means "this connection is gone"
                     if self._stop.is_set():

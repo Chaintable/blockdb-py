@@ -121,8 +121,20 @@ message BlockSubscribeRequest {
   optional int64 start_timestamp = 2;
 }
 
+// Zero preserves the meaning of historical events that carry no kind.
+enum BlockEventKind {
+  BLOCK_EVENT_KIND_COMMITTED = 0;
+  BLOCK_EVENT_KIND_READABLE = 1;
+}
+
+// Both kinds share the same field layout. READABLE means GetBlockRows can serve the block
+// (from the cache, before it is committed); COMMITTED means the database commit finished.
+// Neither carries a consensus height. The two may arrive in either order and may repeat, and
+// not every block gets a READABLE -- oversized trace blocks skip the cache and only ever emit
+// COMMITTED. Unknown kinds must be ignored, never read as COMMITTED.
 message BlockSubscribeEvent {
   string table_id = 1;
   Block block = 2;
   int64 created_at = 3;
+  BlockEventKind kind = 4;
 }

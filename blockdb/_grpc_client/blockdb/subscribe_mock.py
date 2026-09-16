@@ -8,7 +8,9 @@ each round to avoid a busy loop.
 import time
 from collections import deque
 
-from blockdb._grpc_client.blockdb.events import L2Event, BlockData
+from blockdb._grpc_client.blockdb.events import (
+    L2Event, BlockData, KIND_COMMITTED, KIND_READABLE,
+)
 
 _l2_queue = deque()
 _closed = False
@@ -66,4 +68,6 @@ __all__ = [
     "subscribe_l2",
     "push_l2", "reset", "close",
     "L2Event", "BlockData",
+    # So a test can feed an early-read event: push_l2(L2Event(..., kind=KIND_READABLE))
+    "KIND_COMMITTED", "KIND_READABLE",
 ]
