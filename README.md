@@ -191,6 +191,17 @@ for block in aligned.listen():
       ...
   ```
 - 依赖表如果漏处理了中间块（含空块没提交），"共识高度"会停在 gap 前——这就是 `Aligned` 想要的语义：**没全 ready 的高度坚决不放行**。所以驱动侧要保证每个块都提交 task（空块提交空 task 推进 watermark）。
+- **早读（`early_read=True`）**：服务端在块落库前就会先通知一次"这块可以读了"，比落库早几百毫秒。默认**不开**，这类事件在 SDK 里直接丢掉，`listen()` 的流跟以前完全一样。开了之后同一个块会来两次（先后顺序不保证），要按高度自己去重：
+  ```python
+  sub = Subscribe(tables=[trace], early_read=True)
+  seen = set()
+  for table_id, block, kind in sub.listen_events():   # kind: Subscribe.READABLE / Subscribe.COMMITTED
+      if block.height in seen:
+          continue
+      seen.add(block.height)
+      rows = trace.get_block_rows(block)
+  ```
+  两个坑：**别只听 READABLE**（超大 trace 块不进缓存、只有 COMMITTED，只听 READABLE 会静默漏掉最大的那批块），**别在事件层按区块去重**（COMMITTED 还负责推共识高度，吞掉它会让水位卡死、下游全停）。`Aligned` 内部已经按这两条处理好了，直接用它就不用操心。
 
 ---
 

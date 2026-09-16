@@ -34,6 +34,19 @@ has reached consensus.
 `loose_align` needs at least one table (candidate heights, Check A and the yielded block all come
 from it); an empty one raises instead of silently spinning.
 
+**Early read (READABLE events)**
+With `Subscribe(early_read=True)` a block is announced twice, first as READABLE (readable but not
+committed) and then as COMMITTED. The two branches treat them differently on purpose:
+- The **trigger** branch accepts both, so a height becomes a candidate at whichever arrives first.
+  Nothing is emitted twice -- `_yielded` already holds each height to one emission.
+- The **depends** branch only acts on COMMITTED, because that is the only kind that moves a
+  consensus height. A READABLE there would query `GetConsensusHeight` to read back the value it
+  already had.
+Check B is untouched by all this, which is what keeps early read safe: a height still only passes
+once every depends table is committed at it, so anything read against a declared depends is
+committed data. Early read only lets Check A pass sooner -- which buys nothing when a depends is
+the one lagging, and the full few hundred milliseconds when it is not.
+
 **Alignment check (join)**
 For each height H under test:
 - Check A: is every trigger table ready at H?
@@ -65,6 +78,7 @@ block advances the watermark) to keep coverage contiguous and the consensus heig
 """
 
 from blockdb._grpc_client.blockdb import get_consensus_height
+from blockdb._grpc_client.blockdb.events import KIND_COMMITTED
 
 
 class Aligned:
@@ -110,10 +124,18 @@ class Aligned:
         return con
 
     def listen(self):
-        for tid, block in self.sub.listen():
-            yield from self._process(tid, block)
+        # listen_events() carries the event kind, which the strict branch below needs. A Subscribe
+        # without it (an older blockdb-py, or a test double yielding plain pairs) only ever
+        # delivers committed blocks, so treating its events as COMMITTED is exact, not a guess.
+        events = getattr(self.sub, "listen_events", None)
+        if events is None:
+            for tid, block in self.sub.listen():
+                yield from self._process(tid, block, KIND_COMMITTED)
+            return
+        for tid, block, kind in events():
+            yield from self._process(tid, block, kind)
 
-    def _process(self, tid: str, block):
+    def _process(self, tid: str, block, kind: int = KIND_COMMITTED):
         # A dual-membership table (in both loose and strict) must take both branches -- hence two
         # independent ifs rather than if/elif. The order is fixed: loose marks ready first, then
         # strict refreshes the watermark, so scanning the diff range below sees the height just
@@ -123,7 +145,11 @@ class Aligned:
             self._trigger_ready[tid].add(h)
             self._trigger_blocks[tid][h] = block
             yield from self._judge([h])
-        if tid in self._strict:
+        if tid in self._strict and kind == KIND_COMMITTED:
+            # Only COMMITTED moves a consensus height, so a READABLE would spend a
+            # GetConsensusHeight rpc to read back the value it already had. Skipping it also keeps
+            # the rpc count per block unchanged now that the server sends two events per block.
+            #
             # Read the old watermark before querying the new one: `_con_of` looks it up itself the
             # first time (once per table for the whole process), and reversing the order would take
             # the freshly written value as the old one, making the diff range always empty.

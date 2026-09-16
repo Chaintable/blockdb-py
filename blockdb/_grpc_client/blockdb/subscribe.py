@@ -39,4 +39,5 @@ def subscribe_l2(tables, start_at=None, on_call=None):
                 timestamp=event.block.timestamp,
             ),
             created_at=event.created_at,
+            kind=event.kind,
         )
