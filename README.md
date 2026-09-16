@@ -87,30 +87,26 @@ endpoint 解析优先级（高 → 低）：
 **示例代码**
 
 ```python
-from blockdb import NormalTable, Column, filter
+from blockdb import NormalTable, C
 
 events = NormalTable("demo.event_log")
 
-# 用 Column + filter 拼条件
+# 用 C 拼条件，条件本身不发请求
 # 等价 SQL: WHERE created_at >= 1700000000 AND name IN ('login', 'signup')
-where = filter(
-    (Column("created_at") >= 1700000000)
-    & Column("name").in_(["login", "signup"])
+q = events.filter(
+    (C.created_at >= 1700000000)
+    & C.name.in_(["login", "signup"])
 )
 
 # 姿势 A：结果小（< 几万行），一次性拿
-hits = events.filter_rows(
-    filters=where,
-    order_by="created_at asc",
-    limit=200,
-)
+hits = q.query(order_by="created_at asc", limit=200)
 print(f"got {len(hits)} rows")
 
 # 姿势 B：结果大（几百万行），流式逐行处理；内存稳定 O(1)
 import pandas as pd
 
 def gen():
-    for row in events.scan_iter("SELECT * FROM demo.event_log WHERE name = 'login'"):
+    for row in events.filter(C.name == "login").scan_iter():
         # 这里就是单行 dict，可以做过滤 / 转换
         yield row
 
@@ -128,9 +124,11 @@ if batch:
 
 **最佳实践提示**
 
-- `Column("col") <op> value` 拼出来的表达式支持 `&`（AND）、`|`（OR）、`~`（NOT），用括号写比 SQL 还清晰。`Column.in_([...])` 对应 `IN (...)`。
-- `filter_rows` 的 `filters` 不传就是全表过滤，`limit=0` 表示不限。
-- 表大于 10w 行就**默认用 `scan_iter`**——它走 server-streaming，逐行 yield，内存占用与行数无关。
+- `C.<列名> <op> value` 拼出来的表达式支持 `&`（AND）、`|`（OR）、`~`（NOT），`C.<列名>.in_([...])` 对应 `IN (...)`。列名跟 Python 关键字或属性撞了就写 `C["from"]`。
+- **一定用 `&` `|` `~`，不要用 `and` `or` `not`**：Python 没法重载这三个关键字，`(C.a == 1) and (C.b == 2)` 会静默只剩后半个条件。SDK 会直接报错而不是让它悄悄生效。另外 `&` 的优先级比 `==` 高，每个比较都要自己带括号。
+- **`query` 和 `scan` 是两个服务，不是「要不要分页」的区别**：`query` 是在线读，支持 `offset` / `limit` / `order_by`，受每 instance 限流；`scan` 走 server-streaming，不支持排序和分页。
+- 不加条件就是 `table.query(limit=...)`，`limit=0` 表示不限。
+- 表大于 10w 行就**默认用 `scan_iter()`**——逐行 yield，内存占用与行数无关。
 
 ---
 

@@ -1,19 +1,16 @@
-"""Public operator pipeline API — `filter` / `deduplicate` / `Operator`.
+"""Public operator API — `filter` / `dedup`.
 
-The implementation lives in the private module `_operator`. This **public** `blockdb.operator`
-entry point exists to give docs and user code a stable path for
-`from blockdb.operator import filter as op_filter`: these two convenience functions return an
-`Operator` and share their name with `blockdb.filter` at the package root (`_column.filter`,
-which returns a condition JSON string) while meaning something different, so they cannot both be
-exported from the package root and are imported from the `blockdb.operator` submodule instead.
+    from blockdb import C
+    from blockdb.operator import filter, dedup
 
-    from blockdb import Column
-    from blockdb.operator import filter as op_filter, deduplicate as op_dedup
+    op = filter(C.value > 0).dedup("tx_id")
 
-    op = op_filter((Column("value") > 0)).deduplicate(Column("tx_id"))
-    op.to_dict()   # -> {"relations": [...]}
+Both return a plan and both start a chain, so there is no class to import or construct. They live
+in this submodule rather than at the package root because `filter` shadows the builtin: importing
+it is a choice the caller makes for one module, not something `from blockdb import *` does behind
+their back. `table.filter()` is the query-side counterpart and needs no import at all.
 """
 
-from blockdb._operator import Operator, filter, deduplicate
+from blockdb._operator import filter, dedup
 
-__all__ = ["Operator", "filter", "deduplicate"]
+__all__ = ["filter", "dedup"]

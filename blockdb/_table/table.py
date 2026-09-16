@@ -6,6 +6,7 @@ grpc_client layer unaware of higher-level semantics.
 
 from blockdb._condition import normalize_condition as _normalize_condition
 from blockdb._grpc_client import blockdb as _client
+from blockdb._query import Query
 from blockdb._rows import require_uniform_columns as _require_uniform_columns
 
 
@@ -35,22 +36,43 @@ class NormalTable:
         """
         return _client.batch_get_rows(self.name, row_ids)
 
+    def filter(self, expr) -> Query:
+        """Start a query: `table.filter(C.amount > 100).query(limit=100)`.
+
+        Nothing is sent here -- the condition is collected and the read happens in `query()` /
+        `scan()` / `scan_iter()`. See `blockdb._query.Query` for what separates the two.
+        """
+        return Query(self.name).filter(expr)
+
+    def query(self, offset: int = 0, limit: int = 0, order_by: str = "") -> list:
+        """The whole table as an online read, for when there is nothing to filter on.
+
+        `table.filter(...).query(...)` is the same call with a condition.
+        """
+        return Query(self.name).query(offset=offset, limit=limit, order_by=order_by)
+
     def filter_rows(self, filters: str = "", order_by: str = "",
                     limit: int = 0, offset: int = 0):
+        """Online read with a hand-written SQL condition.
+
+        `filter()` is the spelling to reach for: it builds the same condition from `C` expressions
+        and quotes the values for you. This one stays for conditions the expression form cannot
+        express yet.
+        """
         return _client.filter_rows(self.name, filters, order_by, limit, offset)
 
     def scan(self, sql: str) -> list:
-        """Buffered scan: pulls everything at once and returns list[dict]. Use scan_iter for large
-        tables.
+        """Buffered scan of one complete SQL statement, returning list[dict].
 
-        The server's ScanRequest takes one complete SQL statement (proto: `string sql = 1`) that
-        the caller assembles, and this method just forwards it -- `self.name` takes no part in
-        building the SQL, so put it in the FROM clause yourself.
+        `table.filter(...).scan()` is the spelling to reach for. This one takes the whole statement
+        (proto: `string sql = 1`) and forwards it as-is -- `self.name` takes no part in building it,
+        so the FROM clause is the caller's to write. It stays because the SELECT list, expressions
+        and joins a statement can carry have no equivalent in the expression form.
         """
         return _client.scan(sql)
 
     def scan_iter(self, sql: str):
-        """Streaming scan: a generator yielding row by row."""
+        """Streaming scan of one complete SQL statement: a generator yielding row by row."""
         return _client.scan_iter(sql)
 
     def write(self, rows, condition=None) -> bool:
