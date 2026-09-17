@@ -222,6 +222,11 @@ def get_block_rows(table_id: str, block) -> list:
     )
     req = block_pb2.GetBlockRowsRequest(table_id=table_id, block_id=_block_id(block))
     resp = stub.GetBlockRows(req)
+    # An unset result means the block has no answer: the chain has no such block, or this table
+    # has not processed that height. Set-but-empty means the opposite -- processed, no rows. The
+    # two read back identically as a row count, so presence is what has to be tested.
+    if not resp.HasField("result"):
+        return None
     return _serde.resultset_to_rows(resp.result)
 
 

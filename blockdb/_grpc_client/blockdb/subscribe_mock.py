@@ -57,7 +57,7 @@ def _filter_and_yield(queue, tables, call):
         time.sleep(_poll_interval)
 
 
-def subscribe_l2(tables, start_at=None, on_call=None):
+def subscribe_l2(tables, start_at=None, on_call=None, lookback=None):
     call = _MockCall()
     if on_call is not None:
         on_call(call)

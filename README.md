@@ -138,68 +138,55 @@ if batch:
 做实时分析时，常见需求是：
 > 「`trace` 表每出一个 block 我要消费一次，但前提是 `token` 和 `addr` 这两张依赖表也已经把这个高度处理完了。」
 
-直接订阅会拿到乱序的多表事件，逻辑很乱。`Aligned` 就是把这件事**自动做掉**的状态机：
+直接订阅会拿到乱序的多表事件，逻辑很乱。`Subscribe` 自己就是这个状态机：
 
-- **trigger 表（`loose_align`）**：你真正想消费的事件源。
-- **depends 表（`strict_align`）**：必须先 ready 的依赖表。
-  Aligned 会自动检查依赖表的"共识高度"（已处理到哪个高度），只有 **trigger 表在 H 上 ready，且每个 depends 表的共识高度 ≥ H** 时，才把这个高度的 Block yield 出来。每个高度只 yield 一次。
+- **`tables`**：你真正想消费的事件源。一个高度要每张都写了才算数。
+- **`requires`**：必须先 ready 的依赖表。Subscribe 会自动查它们的"共识高度"（已连续处理到哪），只有 **`tables` 在 H 上都 ready，且每个 `requires` 的共识高度 ≥ H** 时，才把这个高度的 Block 吐出来。每个高度只吐一次。
 
 **示例代码**
 
 ```python
-from blockdb import EventTable, Aligned, Subscribe   # Subscribe = L2 区块订阅
+from blockdb import EventTable, Subscribe
 
-# 1) 准备三张表：一张作为 trigger，两张作为 depends
 trace = EventTable("chaintable.trace.eth")            # 我要消费的源
 token = EventTable("token.token_transfer.eth")        # 依赖：token 必须已处理到该高度
 addr  = EventTable("address.addresses.eth")           # 依赖：addr 必须已处理到该高度
 
-# 2) Subscribe 同时订阅这三张表的区块流
-sub = Subscribe(tables=[trace, token, addr])
+sub = Subscribe(tables=trace, requires=[token, addr], lookback=100)
 
-# 3) 用 Aligned 包一层，做对齐
-aligned = Aligned(
-    sub,
-    loose_align=[trace],          # trigger 表
-    strict_align=[token, addr],   # depends 表
-)
-
-# 4) 像消费普通 generator 一样消费已对齐的 Block 流
-for block in aligned.listen():
+for block in sub.listen():
     print(f"safe to consume trace @ height={block.height}, block_id={block.id}")
-    # 此刻 trace / token / addr 在 block.height 都已经 ready，你的下游逻辑可以放心跑
-    # rows = trace.get_block_rows(block)
-    # ... 做你的聚合 / 下游写入 ...
+    # 此刻 trace / token / addr 在 block.height 都已经 ready
+    rows = trace.get_block_rows(block.id)
 ```
 
 **最佳实践提示**
 
-- `Subscribe` 内部有重连机制：**不管是报错断开还是服务端把 stream 正常收尾**（空闲超时 / 重启 / rebalance 都会），都会退避重连并带上最新游标；`listen()` 是长驻的，只有你 `close()` 或关掉生成器才结束。**直接 `for ... in aligned.listen():` 即可**，不需要自己写 try/except 重试。
+- **`tables` 和 `requires` 都可以只给一张表**，不用包成列表；给表对象或表名字符串都行。一张表可以同时出现在两边（既触发、又必须跟上），只会订阅一次。
+- **`lookback` 是区块数，含锚点块**：`lookback=100` 从 `链头-99` 开始，`0` = 只听新块。每张表按**自己那条链**的链头算，所以订不同链的表也是"各自的最近 N 块"。
+- **⚠️ 回放窗口只有 1 小时，跟你写多少块无关**。eth 12 秒一块，所以 lookback 超过约 300 就会被服务端直接拒：
+  ```
+  lookback 5000 on table "chain.event.eth" reaches back to ... (16h55m ago),
+  beyond the 1h0m0s subscribe.max_lookback
+  ```
+  这个错**会抛给你**，SDK 不会偷偷降级成"只听新块"——你要的窗口拿不到，必须让你知道，要么调小 lookback，要么用 `pipe.backfill(...)` 补那一段。
+- `Subscribe` 内部有重连机制：**不管是报错断开还是服务端把 stream 正常收尾**（空闲超时 / 重启 / rebalance 都会），都会退避重连并带上最新游标；`listen()` 是长驻的，只有你 `close()` 或关掉生成器才结束。直接 `for block in sub.listen():` 即可，不需要自己写 try/except 重试。
   - 要从别的线程叫停（比如主线程正卡在等事件、想切去补历史），调 `sub.close()`。
-  - 重连会带游标，断流期间的事件由服务端回放补上。但**服务端回放窗口只有 1 小时**，游标更老会被直接拒（`INVALID_ARGUMENT: start_timestamp exceeds max look back time`），所以重连前会把游标夹到 30 分钟以内——**断流超过半小时的那部分块会漏**，要求不漏就得自己按高度补洞（`pipe.backfill(...)`）。
-- 想从某个时间点起订，`start_at` 时间串和 epoch 秒都收，不用自己换算：
+  - 重连带的是**游标**（不是 lookback，那个只在第一次连接用）。断流期间的事件由服务端回放补上，但回放窗口同样只有 1 小时，游标更老会被拒，所以重连前会把它夹到 30 分钟以内——**断流超过半小时的那部分块会漏**，要求不漏就得自己按高度补洞。
+- **底下这条流是乱序的、而且会重复**（prod 实测）：回放顺序可能是 352, 354, 353, 355；同一个块同样的 block_id 会隔几十秒再发一次。`listen()` 已经把这两件事吞掉了——每个高度只吐一次。要看原始事件用 `listen_events()`，它给 `(table_id, Block, kind)`，不对齐、不去重。
+- 依赖表如果漏处理了中间块（含空块没提交），"共识高度"会停在 gap 前——这就是 `requires` 想要的语义：**没全 ready 的高度坚决不放行**。所以驱动侧要保证每个块都提交 task（空块提交空 task 推进 watermark）。
+- **早读（`early_read=True`）**：服务端在块落库前就会先通知一次"这块可以读了"，比落库早几百毫秒。只影响 `listen_events()`；`listen()` 一律按落库事件对齐，因为只有 COMMITTED 才推共识高度。
   ```python
-  Subscribe(tables=[trace], start_at="2026-08-17T00:00:00Z")   # RFC3339，也可 +08:00
-  Subscribe(tables=[trace], start_at=1786924800)               # epoch 秒
-  ```
-  不带时区的串按 UTC 理解。不传 = 从最新开始。注意回放窗口只有 1 小时，起点更老会被服务端拒。
-- 不需要多表对齐？只订阅一张表就好：
-  ```python
-  for table_id, block in Subscribe(tables=[trace]).listen():
-      ...
-  ```
-- 依赖表如果漏处理了中间块（含空块没提交），"共识高度"会停在 gap 前——这就是 `Aligned` 想要的语义：**没全 ready 的高度坚决不放行**。所以驱动侧要保证每个块都提交 task（空块提交空 task 推进 watermark）。
-- **早读（`early_read=True`）**：服务端在块落库前就会先通知一次"这块可以读了"，比落库早几百毫秒。默认**不开**，这类事件在 SDK 里直接丢掉，`listen()` 的流跟以前完全一样。开了之后同一个块会来两次（先后顺序不保证），要按高度自己去重：
-  ```python
-  sub = Subscribe(tables=[trace], early_read=True)
+  sub = Subscribe(tables=trace, early_read=True)
   seen = set()
   for table_id, block, kind in sub.listen_events():   # kind: Subscribe.READABLE / Subscribe.COMMITTED
       if block.height in seen:
           continue
       seen.add(block.height)
-      rows = trace.get_block_rows(block)
+      rows = trace.get_block_rows(block.id)
   ```
-  两个坑：**别只听 READABLE**（超大 trace 块不进缓存、只有 COMMITTED，只听 READABLE 会静默漏掉最大的那批块），**别在事件层按区块去重**（COMMITTED 还负责推共识高度，吞掉它会让水位卡死、下游全停）。`Aligned` 内部已经按这两条处理好了，直接用它就不用操心。
+  两个坑：**别只听 READABLE**（超大 trace 块不进缓存、只有 COMMITTED，只听 READABLE 会静默漏掉最大的那批块），**别在事件层按区块去重**（COMMITTED 还负责推共识高度，吞掉它会让水位卡死、下游全停）。用 `listen()` 就不用操心这两条。
+- **`get_block_rows` 的 `None` 和 `[]` 不是一回事**：`[]` = 这块处理过、确实没产出；`None` = 还没有答案（链上没这块，或这张表还没处理到）。当成一样会把"还没做"读成"做完了是空的"。
 
 ---
 
@@ -502,11 +489,13 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 
 ### 事件订阅 —— "虚拟智能合约"范式
 
-每次写区块成功，BlockDB 自动产出 **BlockWriteEvent**（含表名、Block 信息、Data Hash）。`Subscribe.listen()` 是无限生成器、断连自动重连，逐个 yield `(table_id, Block)`，实现"生产→通知→消费"闭环——业务代码像虚拟合约一样跟着区块心跳运行，还能从已建模的主题表起订，把链路变成表到表的 ETL 流水线。
+每次写区块成功，BlockDB 自动产出 **BlockWriteEvent**（含表名、Block 信息、Data Hash）。`Subscribe.listen()` 是无限生成器、断连自动重连，逐个 yield 对齐后的 `Block`，实现"生产→通知→消费"闭环——业务代码像虚拟合约一样跟着区块心跳运行，还能从已建模的主题表起订，把链路变成表到表的 ETL 流水线。
 
-### Aligned —— 多表高度对齐
+### 多表高度对齐 —— `Subscribe(tables, requires)`
 
-状态机：trigger 表（`loose_align`）全部在高度 H ready **且** 每个 depends 表（`strict_align`）共识高度 ≥ H 才放行该 H 的 Block，每个高度只 yield 一次。**共识高度**直接问服务端（`EventTable.get_consensus_height()` / `GetConsensusHeight` rpc），SDK 不再自己扫 `_height` 区间表；服务端答 0 = 还没共识（没处理过，或覆盖没从 `start_height` 起）。
+状态机内建在 `Subscribe` 里（不再有单独的 `Aligned` 类）：`tables` 全部在高度 H ready **且** 每个 `requires` 共识高度 ≥ H 才放行该 H 的 Block，每个高度只 yield 一次。**共识高度**直接问服务端（`EventTable.get_consensus_height()` / `GetConsensusHeight` rpc），SDK 不自己扫 `_height` 区间表；服务端答 0 = 还没共识（没处理过，或覆盖没从 `start_height` 起）。
+
+起点由 `lookback`（区块数，含锚点块，默认 100）决定，只在第一次连接生效；之后重连走内部游标。要原始的、不对齐不去重的按表事件用 `listen_events()`。
 
 ### TimeTable —— 物理时间维度
 

@@ -1,4 +1,4 @@
-"""Block — the public L2 data unit (the type Subscribe / Aligned yield).
+"""Block — the public L2 data unit (the type Subscribe yields).
 
 Its fields match grpc_client's BlockData (id / height / timestamp), but it is a blockdb public
 type so that grpc-layer data classes do not leak through.
