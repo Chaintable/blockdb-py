@@ -31,6 +31,18 @@ reached consensus.
   false, so nothing is ever emitted; as a required only, nothing produces candidate heights and
   there is no block to yield.
 
+**Early read (event kinds)**
+A block is announced twice: READABLE as soon as it can be read, COMMITTED once it is durable. The
+two branches above read them differently on purpose:
+- A **source** takes either, whichever arrives first. That is what early read buys, and it is also
+  required for correctness in one case: an oversized trace block skips the server cache and is only
+  ever announced as COMMITTED, so a source that waited for READABLE would skip it entirely.
+- A **required** table acts on COMMITTED alone -- the only kind that moves a consensus height.
+
+The join is not weakened by this. Check B below is evaluated against the consensus heights as they
+stand when a height is judged, so a height marked ready off a READABLE is still held until every
+required table is caught up at it. Early read only lets Check A pass sooner.
+
 **Alignment check (join)**
 For each height H under test:
 - Check A: is every source table ready at H?
@@ -62,6 +74,7 @@ Out-of-order events, skipped blocks, and heights already yielded before a rollba
 """
 
 from blockdb._grpc_client.blockdb import get_consensus_height
+from blockdb._grpc_client.blockdb.events import KIND_COMMITTED
 
 
 class Aligner:
@@ -103,19 +116,41 @@ class Aligner:
             con = self._con_height[table_id] = _query_consensus_height(table_id)
         return con
 
-    def feed(self, table_id: str, block):
-        """Yield every block that became aligned because of this event."""
+    def feed(self, table_id: str, block, kind: int = KIND_COMMITTED):
+        """Yield every block that became aligned because of this event.
+
+        `kind` defaults to COMMITTED so a caller that has no kind to give (a test double, an older
+        stream) is read as the durable announcement, which is what it is.
+        """
         # A table in both lists must take both branches -- hence two independent ifs rather than
         # if/elif. The order is fixed: source marks ready first, then required refreshes the
         # watermark, so scanning the diff range below sees the height just marked; the other way
         # round misses one check and has to wait for the next event.
+        #
+        # The two branches read `kind` differently, and this asymmetry is the whole of early read:
         if table_id in self._ready:
+            # A source takes **either kind, whichever arrives first**. READABLE means the table has
+            # this height and it can be read, which is exactly what Check A asks. Waiting for the
+            # committed one instead would give up the 0.4-1.1s early read is for -- and would drop
+            # blocks outright, because an oversized trace block skips the server cache and is only
+            # ever announced as COMMITTED.
             h = block.height
             self._ready[table_id].add(h)
             self._blocks[table_id][h] = block
             for out in self._judge([h]):
                 yield out
-        if table_id in self._requires:
+        if table_id in self._requires and kind == KIND_COMMITTED:
+            # A required table acts on the **committed announcement alone**, because that is the
+            # only kind that moves a consensus height: READABLE here would spend a
+            # GetConsensusHeight rpc to read back the value it already had.
+            #
+            # This is also what keeps early read safe, and it is worth being precise about, because
+            # "aligning on the early event might emit a height whose requires are not caught up"
+            # sounds right and is not. Check B is evaluated in `_check_aligned` against
+            # `_con_of(t)` -- the consensus heights as they stand when the height is judged. How a
+            # height came to be marked ready has no bearing on it. A height marked ready off a
+            # READABLE still sits in `_ready` until every required table's watermark reaches it.
+            #
             # Read the old watermark before querying the new one: `_con_of` looks it up itself the
             # first time (once per table for the whole process), and reversing the order would take
             # the freshly written value as the old one, making the diff range always empty.

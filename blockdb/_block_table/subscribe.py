@@ -26,10 +26,12 @@ written to tolerate it:
 - **A block arrives more than once.** Same table, same block id, same COMMITTED kind, `created_at`
   tens of seconds apart -- upstream re-published it. Each height is still emitted at most once
   because `_align` remembers what it has yielded.
+- **A block is announced twice, by kind.** READABLE as soon as it can be read, COMMITTED once it is
+  durable; measured on `chain.trace.eth` in prod the gap is 0.4-1.1s. Both feed the alignment, so a
+  height becomes a candidate at whichever arrives first (`early_read=False` gives the committed
+  ones only). This does not weaken the join -- see `_align` for why.
 
-The server also announces a block as READABLE before it is committed (early read). Those events are
-**dropped unless `early_read=True`**; `listen_events()` is the unaligned, per-table escape hatch
-that reports which kind each event is.
+`listen_events()` is the unaligned, per-table escape hatch that reports which kind each event is.
 
 **listen() is long-running and only ends on close() (or when the consumer closes the generator).**
 A broken stream is reconnected: the server ending a stream cleanly (idle timeout, restart, rebalance
@@ -73,7 +75,7 @@ class Subscribe:
     COMMITTED = KIND_COMMITTED
     READABLE = KIND_READABLE
 
-    def __init__(self, tables=None, requires=None, lookback=DEFAULT_LOOKBACK, early_read=False):
+    def __init__(self, tables=None, requires=None, lookback=DEFAULT_LOOKBACK, early_read=True):
         """`tables` are the sources a height has to appear in; `requires` are the tables that have
         to have reached consensus at that height before it is emitted.
 
@@ -85,9 +87,12 @@ class Subscribe:
         `head - 99`. 0 tails live only. Every table's window is resolved against its own chain, so
         subscribing to tables on different chains still means "the last N blocks of each".
 
-        `early_read` opts in to the server's READABLE events, which announce a block as soon as it
-        can be read rather than once it is committed (a few hundred milliseconds earlier). It only
-        affects `listen_events()`; `listen()` aligns on committed heights either way.
+        `early_read` is **on**: the server announces a block as READABLE as soon as it can be read,
+        ahead of the committed announcement, and both feed the alignment -- so a height becomes a
+        candidate at whichever arrives first, 0.4-1.1s sooner on a big table. It does **not** weaken
+        the join: only a committed event moves a `requires` table's consensus height, so a height is
+        still held back until every required table is caught up at it. Pass `early_read=False` for
+        the committed events only.
         """
         self.tables = _as_names(tables, "tables")
         self.requires = _as_names(requires, "requires")
@@ -143,14 +148,14 @@ class Subscribe:
         the stream repeats it.
         """
         aligner = Aligner(self.tables, self.requires)
+        # Every event goes in, kind and all. The two kinds are not interchangeable and `_align` is
+        # where that is decided: a source table takes either (whichever arrives first), a required
+        # table acts on the committed one alone. Filtering READABLE out here instead would throw
+        # away the entire point of early read -- and it is not needed for safety, because Check B
+        # is evaluated against the consensus heights at judge time no matter how a height came to
+        # be marked ready.
         for table_id, block, kind in self.listen_events():
-            if kind != KIND_COMMITTED:
-                # Alignment runs on committed heights only. READABLE says a block can be read, not
-                # that it is durable, and it is the committed event that moves a table's consensus
-                # height -- aligning on the early one would emit a height whose requires may not
-                # actually be caught up yet.
-                continue
-            for aligned in aligner.feed(table_id, block):
+            for aligned in aligner.feed(table_id, block, kind):
                 yield aligned
 
     def listen_events(self):
@@ -160,9 +165,9 @@ class Subscribe:
         This is the escape hatch for consumers that need the per-table events rather than aligned
         heights; `listen()` is the normal way in.
 
-        With `early_read` off this only ever yields COMMITTED. With it on, **a block arrives
-        twice**: once as READABLE and once as COMMITTED, in either order, and either one may be
-        missing or repeated. Two rules for the consumer:
+        By default **a block arrives twice**: once as READABLE and once as COMMITTED, in either
+        order, and either one may be missing or repeated. (With `early_read=False` only COMMITTED
+        arrives.) Two rules for the consumer:
 
         - **Whichever arrives first wins, and dedupe by height yourself.** COMMITTED already
           implies readable, so there is nothing to gain by waiting for READABLE -- and waiting for
