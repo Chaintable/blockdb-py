@@ -15,9 +15,10 @@ Typical usage:
 Design: it yields `(table_id, block)` rather than a bare `Block` because the multi-table case
 needs table_id to align; `created_at` is Subscribe's internal reconnect cursor and is not yielded.
 
-The server also announces a block as READABLE before it is committed (early read). Those events
-are **dropped unless `early_read=True`**, so listen() delivers the same stream it always did;
-`listen_events()` is the opt-in form that also reports which kind each event is.
+The server announces a block twice: READABLE as soon as it can be read, then COMMITTED once it is
+durable. **Both are delivered** (`early_read=False` gives the committed ones only), so a height
+arrives at whichever comes first. `listen_events()` is the form that also reports which kind each
+event is; what is safe to do with each is spelled out there and in Aligned.
 
 **listen() is long-running and only ends on close() (or when the consumer closes the generator).**
 A broken stream is reconnected: the server ending a stream cleanly (idle timeout, restart,
@@ -59,7 +60,7 @@ class Subscribe:
     COMMITTED = KIND_COMMITTED
     READABLE = KIND_READABLE
 
-    def __init__(self, tables=None, start_at=None, early_read=False):
+    def __init__(self, tables=None, start_at=None, early_read=True):
         """`start_at` is the starting cursor; `None` starts from the newest event.
 
         Two spellings are accepted: a **time string** (RFC3339 `'2026-08-17T00:00:00Z'` / `+08:00`,
@@ -70,11 +71,13 @@ class Subscribe:
         inside `listen()` with the cryptic
         `'<' not supported between instances of 'str' and 'int'`.
 
-        `early_read` opts in to the server's READABLE events, which announce a block as soon as it
-        can be read rather than once it is committed (a few hundred milliseconds earlier). **It is
-        off by default and the events are dropped here**, so every existing consumer keeps seeing
-        exactly the stream it saw before the server started sending them. Turn it on and both kinds
-        are delivered -- see listen_events() for what that obliges the consumer to do.
+        `early_read` is **on**: the server's READABLE events, which announce a block as soon as it
+        can be read rather than once it is committed, are delivered along with the committed ones,
+        so a height becomes available a few hundred milliseconds sooner. Nothing downstream of that
+        is relaxed -- `Aligned` still moves a consensus height on COMMITTED alone, so a height is
+        still held back until every depends table is committed at it. See listen_events() for what
+        seeing both kinds obliges a consumer to do, and pass `early_read=False` to go back to the
+        committed events only.
         """
         self.tables = tables or []
         self.start_at = _to_epoch(start_at)
@@ -124,9 +127,9 @@ class Subscribe:
     def listen_events(self):
         """Same stream as listen(), as `(table_id, Block, kind)`.
 
-        With `early_read` off this only ever yields COMMITTED, so it is listen() plus a constant.
-        With it on, **a block arrives twice**: once as READABLE and once as COMMITTED, in either
-        order, and either one may be missing or repeated. Two rules for the consumer:
+        By default **a block arrives twice**: once as READABLE and once as COMMITTED, in either
+        order, and either one may be missing or repeated. (With `early_read=False` only COMMITTED
+        arrives, and this is listen() plus a constant.) Two rules for the consumer:
 
         - **Whichever arrives first wins, and dedupe by height yourself.** COMMITTED already
           implies readable, so there is nothing to gain by waiting for READABLE -- and waiting for
