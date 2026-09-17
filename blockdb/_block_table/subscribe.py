@@ -36,6 +36,7 @@ those holes by height (see blockx Pipeline.backfill).
 
 import threading
 import time
+from collections import deque
 
 from blockdb._grpc_client import blockdb as _client
 from blockdb._grpc_client.blockdb.events import KIND_COMMITTED, KIND_READABLE
@@ -51,6 +52,8 @@ RECONNECT_LOG_INTERVAL_S = 60   # densest reconnect logging (do not flood when t
 # could no longer connect by the time upstream recovers, making the reconnect pointless. 30min
 # leaves plenty of margin.
 CURSOR_MAX_AGE_S = 30 * 60
+# How many recently yielded blocks listen() remembers, to hand each one out once (see _RecentBlocks)
+RECENT_BLOCKS = 10000
 
 
 class Subscribe:
@@ -120,9 +123,19 @@ class Subscribe:
         return ids
 
     def listen(self):
-        """Long-running yield of `(table_id, Block)`; a broken stream is retried with backoff until close()."""
+        """Long-running yield of `(table_id, Block)`, **each block once**; a broken stream is
+        retried with backoff until close().
+
+        A block is announced twice (READABLE then COMMITTED) and the stream repeats events on its
+        own besides, so the one-block-one-yield contract this has always had is kept here by
+        remembering the blocks already handed out. `listen_events()` is the raw form for consumers
+        that want to see every event -- Aligned is one, because it has to refresh a consensus
+        height on every committed event even for a height it has already emitted.
+        """
+        seen = _RecentBlocks()
         for table_id, block, _kind in self.listen_events():
-            yield table_id, block
+            if seen.add(table_id, block.height):
+                yield table_id, block
 
     def listen_events(self):
         """Same stream as listen(), as `(table_id, Block, kind)`.
@@ -208,6 +221,32 @@ class Subscribe:
         self._call = call
         if self._stop.is_set():   # close() raced with creating a new stream: cancel again so none is left unattended
             self._cancel_call()
+
+
+class _RecentBlocks:
+    """The `(table, height)` pairs already yielded, over a bounded window.
+
+    Bounded rather than a plain set because `listen()` is meant to run for the life of the process,
+    and an unbounded one grows with every block forever. The window only has to outlive the gap
+    between a block's two announcements (tens of milliseconds, measured in prod) and the repeats
+    the stream produces on reconnect, so RECENT_BLOCKS is generous by a wide margin.
+    """
+
+    def __init__(self, keep=RECENT_BLOCKS):
+        self._keep = keep
+        self._order = deque()
+        self._seen = set()
+
+    def add(self, table_id, height) -> bool:
+        """Record a block, returning True the first time it is seen (i.e. "yield this one")."""
+        key = (table_id, height)
+        if key in self._seen:
+            return False
+        self._seen.add(key)
+        self._order.append(key)
+        if len(self._order) > self._keep:
+            self._seen.discard(self._order.popleft())
+        return True
 
 
 def _fresh_enough(start):
