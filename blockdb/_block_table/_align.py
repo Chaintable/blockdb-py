@@ -73,9 +73,14 @@ block advances the watermark) to keep coverage contiguous and the consensus heig
 Out-of-order events, skipped blocks, and heights already yielded before a rollback.
 """
 
+from collections import deque
+
 from blockdb._grpc_client.blockdb import get_consensus_height
 from blockdb._grpc_client.blockdb.events import KIND_COMMITTED
 
+
+# How many recently emitted heights an Aligner remembers, so each is handed out once.
+RECENT_HEIGHTS = 10000
 
 class Aligner:
     """Feeds on `(table_id, Block)` and yields the blocks whose height is aligned."""
@@ -93,7 +98,7 @@ class Aligner:
         # Consensus heights of the required tables. **Filled lazily** (see `_con_of`) instead of
         # being initialised to 0.
         self._con_height = {}
-        self._yielded = set()
+        self._yielded = _RecentHeights()
 
     def _con_of(self, table_id: str) -> int:
         """A required table's current consensus height; looked up on the spot when no event for it
@@ -174,6 +179,13 @@ class Aligner:
                 blk = self._pick_block_at(h)
                 if blk is not None:
                     self._yielded.add(h)
+                    # The height is done with, so drop what was held for it. `_yielded` is bounded
+                    # on its own, but without this the two per-table structures keep growing with
+                    # every block for the life of the process -- which is the same slow leak the
+                    # bounded window exists to avoid.
+                    for t in self._sources:
+                        self._ready[t].discard(h)
+                        self._blocks[t].pop(h, None)
                     yield blk
 
     def _check_aligned(self, h: int) -> bool:
@@ -245,3 +257,30 @@ def _query_consensus_height(table_name: str) -> int:
     if con == 0:
         return _start_height(table_name) - 1
     return con
+
+
+class _RecentHeights:
+    """The heights already emitted, over a bounded window.
+
+    Bounded rather than a plain set because a subscription is meant to run for the life of the
+    process, and an unbounded one grows with every block forever. The window only has to outlive
+    the repeats the stream produces -- a block's two announcements (tens of milliseconds, measured
+    in prod) and the re-publishes a reconnect replays -- so RECENT_HEIGHTS is generous by a wide
+    margin.
+    """
+
+    def __init__(self, keep=RECENT_HEIGHTS):
+        self._keep = keep
+        self._order = deque()
+        self._seen = set()
+
+    def add(self, height) -> None:
+        if height in self._seen:
+            return
+        self._seen.add(height)
+        self._order.append(height)
+        if len(self._order) > self._keep:
+            self._seen.discard(self._order.popleft())
+
+    def __contains__(self, height) -> bool:
+        return height in self._seen
