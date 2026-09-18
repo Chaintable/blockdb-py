@@ -141,7 +141,7 @@ if batch:
 直接订阅会拿到乱序的多表事件，逻辑很乱。`Subscribe` 自己就是这个状态机：
 
 - **`tables`**：你真正想消费的事件源。一个高度要每张都写了才算数。
-- **`requires`**：必须先 ready 的依赖表。Subscribe 会自动查它们的"共识高度"（已连续处理到哪），只有 **`tables` 在 H 上都 ready，且每个 `requires` 的共识高度 ≥ H** 时，才把这个高度的 Block 吐出来。每个高度只吐一次。
+- **`requires`**：必须先 ready 的依赖表。Subscribe 会自动查它们的"共识高度"（已连续处理到哪），只有 **`tables` 在 H 上都 ready，且每个 `requires` 的共识高度 ≥ H** 时，才吐出这个高度的 `WorldStateReadyEvent`（`block_id` / `block_height` / `block_timestamp`）。每个高度只吐一次。
 
 **示例代码**
 
@@ -154,10 +154,12 @@ addr  = EventTable("address.addresses.eth")           # 依赖：addr 必须已�
 
 sub = Subscribe(tables=trace, requires=[token, addr], lookback=100)
 
-for block in sub.listen():
-    print(f"safe to consume trace @ height={block.height}, block_id={block.id}")
-    # 此刻 trace / token / addr 在 block.height 都已经 ready
-    rows = trace.get_block_rows(block.id)
+for event in sub.listen():          # WorldStateReadyEvent
+    print(f"safe to consume trace @ height={event.block_height}, block_id={event.block_id}")
+    # 此刻 trace / token / addr 在 event.block_height 都已经 ready
+    rows = trace.get_block_rows(event.block_id)
+
+sub.close()
 ```
 
 **最佳实践提示**
@@ -170,7 +172,7 @@ for block in sub.listen():
   beyond the 1h0m0s subscribe.max_lookback
   ```
   这个错**会抛给你**，SDK 不会偷偷降级成"只听新块"——你要的窗口拿不到，必须让你知道，要么调小 lookback，要么用 `pipe.backfill(...)` 补那一段。
-- `Subscribe` 内部有重连机制：**不管是报错断开还是服务端把 stream 正常收尾**（空闲超时 / 重启 / rebalance 都会），都会退避重连并带上最新游标；`listen()` 是长驻的，只有你 `close()` 或关掉生成器才结束。直接 `for block in sub.listen():` 即可，不需要自己写 try/except 重试。
+- `Subscribe` 内部有重连机制：**不管是报错断开还是服务端把 stream 正常收尾**（空闲超时 / 重启 / rebalance 都会），都会退避重连并带上最新游标；`listen()` 是长驻的，只有你 `close()` 或关掉生成器才结束。直接 `for event in sub.listen():` 即可，不需要自己写 try/except 重试。
   - 要从别的线程叫停（比如主线程正卡在等事件、想切去补历史），调 `sub.close()`。
   - 重连带的是**游标**（不是 lookback，那个只在第一次连接用）。断流期间的事件由服务端回放补上，但回放窗口同样只有 1 小时，游标更老会被拒，所以重连前会把它夹到 30 分钟以内——**断流超过半小时的那部分块会漏**，要求不漏就得自己按高度补洞。
 - **底下这条流是乱序的、而且会重复**（prod 实测）：回放顺序可能是 352, 354, 353, 355；同一个块同样的 block_id 会隔几十秒再发一次。`listen()` 已经把这两件事吞掉了——每个高度只吐一次。要看原始事件用 `listen_events()`，它给 `(table_id, Block, kind)`，不对齐、不去重。
@@ -181,11 +183,11 @@ for block in sub.listen():
   ```python
   sub = Subscribe(tables=trace)
   seen = set()
-  for table_id, block, kind in sub.listen_events():   # kind: Subscribe.READABLE / Subscribe.COMMITTED
-      if block.height in seen:
+  for table_id, event, kind in sub.listen_events():   # kind: Subscribe.READABLE / Subscribe.COMMITTED
+      if event.block_height in seen:
           continue
-      seen.add(block.height)
-      rows = trace.get_block_rows(block.id)
+      seen.add(event.block_height)
+      rows = trace.get_block_rows(event.block_id)
   ```
   两个坑：**别只听 READABLE**（超大 trace 块不进缓存、只有 COMMITTED，只听 READABLE 会静默漏掉最大的那批块），**别在事件层按区块去重**（COMMITTED 还负责推共识高度，吞掉它会让水位卡死、下游全停）。用 `listen()` 就不用操心这两条。
 - **`get_block_rows` 的 `None` 和 `[]` 不是一回事**：`[]` = 这块处理过、确实没产出；`None` = 还没有答案（链上没这块，或这张表还没处理到）。当成一样会把"还没做"读成"做完了是空的"。
@@ -487,15 +489,15 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 - `write(rows, block_id)`：按区块**原子**写入。只给区块 id 就够了——高度和时间戳由服务端查出来，并盖到每一行的三个保留列上。
 - `batch_write(rows, bundle_id)`：按 `bundle`（`int64` 高度区间标识）**原子**写入一批行。行数据**不走 gRPC**——SDK 直传 S3（服务端签的 presigned url），再通知服务端异步导入；返回 `True` 只代表 job 提交成功。前提是目标表已有服务端建好的 `<表名>._write` 表。
 - **bundle 路径的行格式要求**：一个 bundle 跨一千个块，没有单一区块可以盖戳，所以每行必须自带 `block_height` + `block_id` + `block_timestamp`（块元信息可从 `chain.block.<链>` 查），`HASH` / `TXID` 这类列必须是合法的 32 位 hex（服务端二进制存储，校验严格）。不满足会让 job 变 `failed`，且 `_write` 表里不记原因。
-- `Block` = `{id, height, timestamp}`，是订阅流吐出来的数据单位。
+- `WorldStateReadyEvent` = `{block_id, block_height, block_timestamp}`，是订阅流吐出来的数据单位——它说的是「到这个块为止，这个订阅描述的世界状态已经就绪」。字段名跟区块表行里的列名一致，所以从事件上取的和从行上读的是同一套拼写。传给读写接口的是 `block_id`（高度和时间戳由服务端从它解析）。
 
 ### 事件订阅 —— "虚拟智能合约"范式
 
-每次写区块成功，BlockDB 自动产出 **BlockWriteEvent**（含表名、Block 信息、Data Hash）。`Subscribe.listen()` 是无限生成器、断连自动重连，逐个 yield 对齐后的 `Block`，实现"生产→通知→消费"闭环——业务代码像虚拟合约一样跟着区块心跳运行，还能从已建模的主题表起订，把链路变成表到表的 ETL 流水线。
+每次写区块成功，BlockDB 自动产出 **BlockWriteEvent**（含表名、Block 信息、Data Hash）。`Subscribe.listen()` 是无限生成器、断连自动重连，逐个 yield 对齐后的 `WorldStateReadyEvent`，实现"生产→通知→消费"闭环——业务代码像虚拟合约一样跟着区块心跳运行，还能从已建模的主题表起订，把链路变成表到表的 ETL 流水线。
 
 ### 多表高度对齐 —— `Subscribe(tables, requires)`
 
-状态机内建在 `Subscribe` 里（不再有单独的 `Aligned` 类）：`tables` 全部在高度 H ready **且** 每个 `requires` 共识高度 ≥ H 才放行该 H 的 Block，每个高度只 yield 一次。**共识高度**直接问服务端（`EventTable.get_consensus_height()` / `GetConsensusHeight` rpc），SDK 不自己扫 `_height` 区间表；服务端答 0 = 还没共识（没处理过，或覆盖没从 `start_height` 起）。
+状态机内建在 `Subscribe` 里（不再有单独的 `Aligned` 类）：`tables` 全部在高度 H ready **且** 每个 `requires` 共识高度 ≥ H 才放行该 H 的 `WorldStateReadyEvent`，每个高度只 yield 一次。**共识高度**直接问服务端（`EventTable.get_consensus_height()` / `GetConsensusHeight` rpc），SDK 不自己扫 `_height` 区间表；服务端答 0 = 还没共识（没处理过，或覆盖没从 `start_height` 起）。
 
 起点由 `lookback`（区块数，含锚点块，默认 100）决定，只在第一次连接生效；之后重连走内部游标。要原始的、不对齐不去重的按表事件用 `listen_events()`。
 

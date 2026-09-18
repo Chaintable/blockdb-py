@@ -1,17 +1,19 @@
-"""Subscribe — one aligned stream of blocks over one or more block tables.
+"""Subscribe — one aligned stream of world-state-ready events over one or more block tables.
 
     # one table
-    for block in Subscribe(tables=t).listen():
+    for event in Subscribe(tables=t).listen():
         ...
 
     # several sources, plus tables that must have caught up before a height is emitted
     sub = Subscribe(tables=[t1, t2], requires=[t3])
-    for block in sub.listen():
-        process(block.id)
+    for event in sub.listen():
+        process(event.block_id)
+    sub.close()
 
-`listen()` yields a `Block` only once **every table in `tables` has written that height** and
-**every table in `requires` has reached consensus at or above it**. A subscription is always
-aligned; splitting it into several subscriptions is how you say "do not align these".
+`listen()` yields a `WorldStateReadyEvent` only once **every table in `tables` has written that
+height** and **every table in `requires` has reached consensus at or above it** -- that is what
+makes it a statement about the world state rather than about one table's block. A subscription is
+always aligned; splitting it into several subscriptions is how you say "do not align these".
 
 `lookback` is how many blocks to walk back from each table's chain head before tailing live,
 **counting the head itself** -- `lookback=100` starts at `head - 99`. The server resolves it per
@@ -54,7 +56,7 @@ import time
 from blockdb._grpc_client import blockdb as _client
 from blockdb._grpc_client.blockdb.events import KIND_COMMITTED, KIND_READABLE
 from blockdb._block_table._align import Aligner
-from blockdb._block_table.block import Block
+from blockdb._block_table.event import WorldStateReadyEvent
 
 DEFAULT_LOOKBACK = 100       # blocks to replay before tailing live, counting the chain head itself
 RECONNECT_MIN_S = 1          # how long to wait before the first reconnect
@@ -140,12 +142,16 @@ class Subscribe:
         return ids
 
     def listen(self):
-        """Long-running yield of aligned `Block`s; a broken stream is retried with backoff until
-        close().
+        """Long-running yield of `WorldStateReadyEvent`, **each height once**; a broken stream is
+        retried with backoff until close().
 
         A height is emitted once every table in `tables` has written it and every table in
-        `requires` has reached consensus at or above it -- and **at most once**, however many times
-        the stream repeats it.
+        `requires` has reached consensus at or above it -- and at most once, however many times the
+        stream repeats it.
+
+        `listen_events()` is the raw form for consumers that want every event, because alignment
+        has to refresh a consensus height on every committed event even for a height it has
+        already emitted.
         """
         aligner = Aligner(self.tables, self.requires)
         # Every event goes in, kind and all. The two kinds are not interchangeable and `_align` is
@@ -154,13 +160,16 @@ class Subscribe:
         # away the entire point of early read -- and it is not needed for safety, because Check B
         # is evaluated against the consensus heights at judge time no matter how a height came to
         # be marked ready.
-        for table_id, block, kind in self.listen_events():
-            for aligned in aligner.feed(table_id, block, kind):
+        for table_id, event, kind in self.listen_events():
+            for aligned in aligner.feed(table_id, event, kind):
                 yield aligned
 
     def listen_events(self):
-        """The raw, **unaligned** stream as `(table_id, Block, kind)` -- one entry per event, per
-        table, in whatever order and with whatever repeats the server delivers.
+        """The raw, **unaligned** stream as `(table_id, WorldStateReadyEvent, kind)` -- one entry
+        per event, per table, in whatever order and with whatever repeats the server delivers.
+
+        The event type is the same, but at this level it says only "this **table** has this
+        height", not that the world state is ready: nothing has been joined yet.
 
         This is the escape hatch for consumers that need the per-table events rather than aligned
         heights; `listen()` is the normal way in.
@@ -209,7 +218,7 @@ class Subscribe:
                             continue
                         if kind not in (KIND_COMMITTED, KIND_READABLE):
                             continue
-                        yield ev.table_id, Block.from_block_data(ev.block), kind
+                        yield ev.table_id, WorldStateReadyEvent.from_block_data(ev.block), kind
                     why = "the server ended the subscription stream normally"
                 except Exception as e:   # noqa: BLE001 -- any exception only means "this connection is gone"
                     if self._stop.is_set():

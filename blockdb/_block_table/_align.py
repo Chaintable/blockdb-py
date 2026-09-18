@@ -10,7 +10,7 @@ The core goal: only emit a block once every table has data ready at that height 
 reached consensus.
 
 **Recorded state**
-- Source tables (`tables`): per-table `{height: ready}` (implemented as set[height]). The Block
+- Source tables (`tables`): per-table `{height: ready}` (implemented as set[height]). The event
   behind each (table, height) is stored as well, for use when yielding.
 - Required tables (`requires`): a per-table scalar consensus height.
 
@@ -48,7 +48,7 @@ For each height H under test:
 - Check A: is every source table ready at H?
 - Check B: is H <= every required table's consensus height?
 
-Both hold -> yield the Block at H from a source table (the first entry of `tables`). Otherwise
+Both hold -> yield the event at H from a source table (the first entry of `tables`). Otherwise
 skip, keeping the state to retry on the next event. Each H is yielded at most once.
 
 **Consensus height lookup**
@@ -83,7 +83,7 @@ from blockdb._grpc_client.blockdb.events import KIND_COMMITTED
 RECENT_HEIGHTS = 10000
 
 class Aligner:
-    """Feeds on `(table_id, Block)` and yields the blocks whose height is aligned."""
+    """Feeds on `(table_id, WorldStateReadyEvent)` and yields the events whose height is aligned."""
 
     def __init__(self, tables, requires):
         self._sources = list(tables)
@@ -121,8 +121,8 @@ class Aligner:
             con = self._con_height[table_id] = _query_consensus_height(table_id)
         return con
 
-    def feed(self, table_id: str, block, kind: int = KIND_COMMITTED):
-        """Yield every block that became aligned because of this event.
+    def feed(self, table_id: str, event, kind: int = KIND_COMMITTED):
+        """Yield every event whose height became aligned because of this one.
 
         `kind` defaults to COMMITTED so a caller that has no kind to give (a test double, an older
         stream) is read as the durable announcement, which is what it is.
@@ -139,9 +139,9 @@ class Aligner:
             # committed one instead would give up the 0.4-1.1s early read is for -- and would drop
             # blocks outright, because an oversized trace block skips the server cache and is only
             # ever announced as COMMITTED.
-            h = block.height
+            h = event.block_height
             self._ready[table_id].add(h)
-            self._blocks[table_id][h] = block
+            self._blocks[table_id][h] = event
             for out in self._judge([h]):
                 yield out
         if table_id in self._requires and kind == KIND_COMMITTED:

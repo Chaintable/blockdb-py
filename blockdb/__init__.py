@@ -22,7 +22,7 @@ except PackageNotFoundError:  # running from a source tree with no install (not 
     __version__ = "0+unknown"
 
 from blockdb._table import NormalTable
-from blockdb._block_table import EventTable, StateTable, Block, Subscribe
+from blockdb._block_table import EventTable, StateTable, WorldStateReadyEvent, Subscribe
 from blockdb._time_table import TimeTable
 from blockdb._column import C, Column
 from blockdb._condition import IF_LARGER, IF_SMALLER
@@ -33,7 +33,7 @@ __all__ = [
     "NormalTable",
     "EventTable",
     "StateTable",
-    "Block",
+    "WorldStateReadyEvent",
     "Subscribe",
     "TimeTable",
     "C",
