@@ -19,7 +19,9 @@ from blockdb._grpc_client import connection  # noqa: E402
 from blockdb._grpc_client.blockdb.events import L2Event, BlockData  # noqa: E402
 
 
-def subscribe_l2(tables, start_at=None, on_call=None):
+def subscribe_l2(tables, start_at=None, on_call=None, lookback=None):
+    """`start_at` and `lookback` are the two ways to name where to start and the server takes one
+    of them, so at most one is sent -- start_at wins, being the resume cursor."""
     stub = connection.get_stub(
         "block_subscribe",
         block_pb2_grpc.BlockSubscribeServiceStub,
@@ -27,6 +29,8 @@ def subscribe_l2(tables, start_at=None, on_call=None):
     req = block_pb2.BlockSubscribeRequest(table_ids=list(tables or []))
     if start_at is not None:
         req.start_timestamp = start_at
+    elif lookback is not None:
+        req.lookback = lookback
     call = stub.Subscribe(req)
     if on_call is not None:
         on_call(call)   # handed to the caller to keep, for cancelling (see the module docstring)

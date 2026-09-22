@@ -2,8 +2,16 @@
 
 The whole public API is imported from the package root (`from blockdb import ...`).
 Implementation modules are all underscore-prefixed (`_table` / `_block_table` / `_time_table` /
-`_column` / `_operator` / `_logical_type`) and are not exposed, so lowercase module names do not
-show up next to the utility classes (`NormalTable` / `EventTable` / ...) in autocompletion.
+`_column` / `_operator` / `_query` / `_logical_type`) and are not exposed, so lowercase module
+names do not show up next to the utility classes (`NormalTable` / `EventTable` / ...) in
+autocompletion.
+
+`blockdb.operator` is the one exception -- a public submodule, because the `filter` it exports
+shadows the builtin and that has to be a choice the caller makes explicitly:
+
+    from blockdb import C, NormalTable
+    from blockdb.operator import filter, dedup       # ETL plans
+    NormalTable("demo.records").filter(C.amount > 1)  # queries need no import
 """
 
 from importlib.metadata import version as _pkg_version, PackageNotFoundError
@@ -14,27 +22,24 @@ except PackageNotFoundError:  # running from a source tree with no install (not 
     __version__ = "0+unknown"
 
 from blockdb._table import NormalTable
-from blockdb._block_table import EventTable, StateTable, Block, Subscribe, Aligned
+from blockdb._block_table import EventTable, StateTable, WorldStateReadyEvent, Subscribe
 from blockdb._time_table import TimeTable
-from blockdb._column import Column, filter
+from blockdb._column import C, Column
 from blockdb._condition import IF_LARGER, IF_SMALLER
 from blockdb._logical_type import LogicalType, restore_value
-from blockdb._operator import Operator
 
 __all__ = [
     "__version__",
     "NormalTable",
     "EventTable",
     "StateTable",
-    "Block",
+    "WorldStateReadyEvent",
     "Subscribe",
-    "Aligned",
     "TimeTable",
+    "C",
     "Column",
-    "filter",
     "IF_SMALLER",
     "IF_LARGER",
     "LogicalType",
     "restore_value",
-    "Operator",
 ]

@@ -1,48 +1,64 @@
-"""L2 Subscribe — subscribe to L2 block events and yield `(table_id, Block)` tuples.
+"""Subscribe — one aligned stream of world-state-ready events over one or more block tables.
 
-Typical usage:
-    # a single table
-    sub = Subscribe(tables=[t])
-    for _, block in sub.listen():
+    # one table
+    for event in Subscribe(tables=t).listen():
         ...
 
-    # several tables: usually handed to Aligned, so users do not consume sub directly
-    sub = Subscribe(tables=[t1, t2, t3])
-    aligned = Aligned(sub, loose_align=[...], strict_align=[...])
-    for block in aligned.listen():
-        ...
+    # several sources, plus tables that must have caught up before a height is emitted
+    sub = Subscribe(tables=[t1, t2], requires=[t3])
+    for event in sub.listen():
+        process(event.block_id)
+    sub.close()
 
-Design: it yields `(table_id, block)` rather than a bare `Block` because the multi-table case
-needs table_id to align; `created_at` is Subscribe's internal reconnect cursor and is not yielded.
+`listen()` yields a `WorldStateReadyEvent` only once **every table in `tables` has written that
+height** and **every table in `requires` has reached consensus at or above it** -- that is what
+makes it a statement about the world state rather than about one table's block. A subscription is
+always aligned; splitting it into several subscriptions is how you say "do not align these".
 
-The server announces a block twice: READABLE as soon as it can be read, then COMMITTED once it is
-durable. **Both are delivered** (`early_read=False` gives the committed ones only), so a height
-arrives at whichever comes first. `listen_events()` is the form that also reports which kind each
-event is; what is safe to do with each is spelled out there and in Aligned.
+`lookback` is how many blocks to walk back from each table's chain head before tailing live,
+**counting the head itself** -- `lookback=100` starts at `head - 99`. The server resolves it per
+table against that table's own chain and screens the replay back to it. `lookback=0` is live only.
+Note the server's replay window is one hour whatever the block count says, so a lookback reaching
+further back than that is rejected outright rather than silently shortened.
+
+**What the underlying stream does, measured in prod**, and why the alignment state machine is
+written to tolerate it:
+
+- **Heights are not monotonic.** A replay delivers e.g. 352, 354, 353, 355.
+- **A block arrives more than once.** Same table, same block id, same COMMITTED kind, `created_at`
+  tens of seconds apart -- upstream re-published it. Each height is still emitted at most once
+  because `_align` remembers what it has yielded.
+- **A block is announced twice, by kind.** READABLE as soon as it can be read, COMMITTED once it is
+  durable; measured on `chain.trace.eth` in prod the gap is 0.4-1.1s. Both feed the alignment, so a
+  height becomes a candidate at whichever arrives first (`early_read=False` gives the committed
+  ones only). This does not weaken the join -- see `_align` for why.
+
+`listen_events()` is the unaligned, per-table escape hatch that reports which kind each event is.
 
 **listen() is long-running and only ends on close() (or when the consumer closes the generator).**
-A broken stream is reconnected: the server ending a stream cleanly (idle timeout, restart,
-rebalance all do) is no different from an error -- both only mean "this connection is gone", not
-"there are no more events". An earlier version treated the former as normal completion and
-returned, so the whole realtime pipeline exited as soon as upstream paused writing, and nobody
-resubscribed when upstream came back.
+A broken stream is reconnected: the server ending a stream cleanly (idle timeout, restart, rebalance
+all do) is no different from an error -- both only mean "this connection is gone", not "there are no
+more events". An earlier version treated the former as normal completion and returned, so the whole
+realtime pipeline exited as soon as upstream paused writing, and nobody resubscribed when upstream
+came back.
 
-Reconnects carry the cursor and the server replays the events from the outage (measured in prod:
-a 5-minute-old cursor delivered the backlog within 0.3s). But the server's replay window is only
-one hour (max_lookback) and an older cursor is rejected outright, so before reconnecting the
-cursor is clamped to CURSOR_MAX_AGE_S -- the clamped-away blocks are missed and the caller fills
-those holes by height (see blockx Pipeline.backfill).
+Reconnects carry a `created_at` cursor and the server replays the events from the outage (measured
+in prod: a 5-minute-old cursor delivered the backlog within 0.3s). That cursor is internal -- it
+takes over from `lookback` once the first event has arrived. The server's replay window is one hour
+and an older cursor is rejected outright, so before reconnecting the cursor is clamped to
+CURSOR_MAX_AGE_S -- the clamped-away blocks are missed and the caller fills those holes by height
+(see blockx Pipeline.backfill).
 """
 
 import threading
 import time
-from collections import deque
 
 from blockdb._grpc_client import blockdb as _client
 from blockdb._grpc_client.blockdb.events import KIND_COMMITTED, KIND_READABLE
-from blockdb._block_table.block import Block
-from blockdb._time_str import to_epoch as _to_epoch
+from blockdb._block_table._align import Aligner
+from blockdb._block_table.event import WorldStateReadyEvent
 
+DEFAULT_LOOKBACK = 100       # blocks to replay before tailing live, counting the chain head itself
 RECONNECT_MIN_S = 1          # how long to wait before the first reconnect
 RECONNECT_MAX_S = 30         # backoff ceiling: the longest gap between attempts when nothing connects
 RECONNECT_LOG_INTERVAL_S = 60   # densest reconnect logging (do not flood when the server ends streams often)
@@ -52,8 +68,6 @@ RECONNECT_LOG_INTERVAL_S = 60   # densest reconnect logging (do not flood when t
 # could no longer connect by the time upstream recovers, making the reconnect pointless. 30min
 # leaves plenty of margin.
 CURSOR_MAX_AGE_S = 30 * 60
-# How many recently yielded blocks listen() remembers, to hand each one out once (see _RecentBlocks)
-RECENT_BLOCKS = 10000
 
 
 class Subscribe:
@@ -63,28 +77,35 @@ class Subscribe:
     COMMITTED = KIND_COMMITTED
     READABLE = KIND_READABLE
 
-    def __init__(self, tables=None, start_at=None, early_read=True):
-        """`start_at` is the starting cursor; `None` starts from the newest event.
+    def __init__(self, tables=None, requires=None, lookback=DEFAULT_LOOKBACK, early_read=True):
+        """`tables` are the sources a height has to appear in; `requires` are the tables that have
+        to have reached consensus at that height before it is emitted.
 
-        Two spellings are accepted: a **time string** (RFC3339 `'2026-08-17T00:00:00Z'` / `+08:00`,
-        or `'YYYY-MM-DD HH:MM[:SS]'`; without a timezone it is UTC) and **epoch seconds** (int).
-        On the wire this cursor is int64 seconds (the server's `created_at`), so strings are
-        converted here. Strings are accepted because users almost always have time as a string --
-        `block.timestamp` is RFC3339. This used to take an int only, and passing a string blew up
-        inside `listen()` with the cryptic
-        `'<' not supported between instances of 'str' and 'int'`.
+        Both take a single table (or table id) or a list of them, and both accept table objects or
+        plain ids. `requires` defaults to none. A table may be in both lists -- that is a table
+        which both triggers on its own heights and must be caught up.
 
-        `early_read` is **on**: the server's READABLE events, which announce a block as soon as it
-        can be read rather than once it is committed, are delivered along with the committed ones,
-        so a height becomes available a few hundred milliseconds sooner. Nothing downstream of that
-        is relaxed -- `Aligned` still moves a consensus height on COMMITTED alone, so a height is
-        still held back until every depends table is committed at it. See listen_events() for what
-        seeing both kinds obliges a consumer to do, and pass `early_read=False` to go back to the
-        committed events only.
+        `lookback` is a number of blocks, **counting the chain head itself**: 100 starts at
+        `head - 99`. 0 tails live only. Every table's window is resolved against its own chain, so
+        subscribing to tables on different chains still means "the last N blocks of each".
+
+        `early_read` is **on**: the server announces a block as READABLE as soon as it can be read,
+        ahead of the committed announcement, and both feed the alignment -- so a height becomes a
+        candidate at whichever arrives first, 0.4-1.1s sooner on a big table. It does **not** weaken
+        the join: only a committed event moves a `requires` table's consensus height, so a height is
+        still held back until every required table is caught up at it. Pass `early_read=False` for
+        the committed events only.
         """
-        self.tables = tables or []
-        self.start_at = _to_epoch(start_at)
+        self.tables = _as_names(tables, "tables")
+        self.requires = _as_names(requires, "requires")
+        self.lookback = int(lookback)
+        if self.lookback < 0:
+            raise ValueError(f"lookback is a number of blocks and cannot be negative: {lookback}")
         self.early_read = early_read
+        # Cursor into the stream. It starts unset, meaning "use lookback"; the first event replaces
+        # it with that event's created_at, so a reconnect resumes from there instead of replaying
+        # the whole window again.
+        self._cursor = None
         self._call = None       # the current underlying gRPC call; close() uses it to stop a blocked recv
         self._stop = threading.Event()   # set = stop reconnecting (and wake up anything waiting in backoff)
 
@@ -110,39 +131,52 @@ class Subscribe:
                 pass
 
     def _table_ids(self):
-        # Deduplicate (order preserved): a dual-membership table is both an Aligned trigger and a
-        # depends, and callers often pass `loose + strict` straight in, so the same table appears
-        # twice; subscribing twice would only deliver a duplicate copy of each event.
+        # Sources and requires are subscribed together, deduplicated and order preserved: a table
+        # in both lists would otherwise be subscribed twice and deliver a duplicate of each event.
         seen = set()
         ids = []
-        for t in self.tables:
-            name = getattr(t, "name", t)
+        for name in list(self.tables) + list(self.requires):
             if name not in seen:
                 seen.add(name)
                 ids.append(name)
         return ids
 
     def listen(self):
-        """Long-running yield of `(table_id, Block)`, **each block once**; a broken stream is
+        """Long-running yield of `WorldStateReadyEvent`, **each height once**; a broken stream is
         retried with backoff until close().
 
-        A block is announced twice (READABLE then COMMITTED) and the stream repeats events on its
-        own besides, so the one-block-one-yield contract this has always had is kept here by
-        remembering the blocks already handed out. `listen_events()` is the raw form for consumers
-        that want to see every event -- Aligned is one, because it has to refresh a consensus
-        height on every committed event even for a height it has already emitted.
+        A height is emitted once every table in `tables` has written it and every table in
+        `requires` has reached consensus at or above it -- and at most once, however many times the
+        stream repeats it.
+
+        `listen_events()` is the raw form for consumers that want every event, because alignment
+        has to refresh a consensus height on every committed event even for a height it has
+        already emitted.
         """
-        seen = _RecentBlocks()
-        for table_id, block, _kind in self.listen_events():
-            if seen.add(table_id, block.height):
-                yield table_id, block
+        aligner = Aligner(self.tables, self.requires)
+        # Every event goes in, kind and all. The two kinds are not interchangeable and `_align` is
+        # where that is decided: a source table takes either (whichever arrives first), a required
+        # table acts on the committed one alone. Filtering READABLE out here instead would throw
+        # away the entire point of early read -- and it is not needed for safety, because Check B
+        # is evaluated against the consensus heights at judge time no matter how a height came to
+        # be marked ready.
+        for table_id, event, kind in self.listen_events():
+            for aligned in aligner.feed(table_id, event, kind):
+                yield aligned
 
     def listen_events(self):
-        """Same stream as listen(), as `(table_id, Block, kind)`.
+        """The raw, **unaligned** stream as `(table_id, WorldStateReadyEvent, kind)` -- one entry
+        per event, per table, in whatever order and with whatever repeats the server delivers.
+
+        The event type is the same, but at this level it says only "this **table** has this
+        height", not that the world state is ready: nothing has been joined yet.
+
+        This is the escape hatch for consumers that need the per-table events rather than aligned
+        heights; `listen()` is the normal way in.
 
         By default **a block arrives twice**: once as READABLE and once as COMMITTED, in either
         order, and either one may be missing or repeated. (With `early_read=False` only COMMITTED
-        arrives, and this is listen() plus a constant.) Two rules for the consumer:
+        arrives.) Two rules for the consumer:
 
         - **Whichever arrives first wins, and dedupe by height yourself.** COMMITTED already
           implies readable, so there is nothing to gain by waiting for READABLE -- and waiting for
@@ -151,12 +185,12 @@ class Subscribe:
         - **Dedupe the work, not the watermark.** COMMITTED is the only thing that moves a table's
           consensus height, so every COMMITTED must still refresh it even when that height was
           already processed off a READABLE. Swallowing the second event wholesale stalls the
-          watermark, and with it every downstream that depends on the table (see Aligned).
+          watermark, and with it every downstream that depends on the table (see listen()).
 
         Unknown kinds are dropped rather than treated as COMMITTED: a future kind will mean
         something we do not implement, and guessing it is a block event would submit work twice.
         """
-        start = self.start_at
+        start = self._cursor
         table_ids = self._table_ids()
         wait = RECONNECT_MIN_S
         last_log = 0.0
@@ -164,9 +198,13 @@ class Subscribe:
         try:
             while not self._stop.is_set():
                 start = _fresh_enough(start)   # too old a cursor is rejected by the server (see CURSOR_MAX_AGE_S)
+                # lookback only applies to the very first connect. Once an event has arrived the
+                # cursor is what resumes the stream, and replaying the whole window again on every
+                # reconnect would re-deliver blocks the consumer already has.
+                lookback = self.lookback if start is None else None
                 try:
                     for ev in _client.subscribe_l2(table_ids, start,
-                                                   self._remember_call):
+                                                   self._remember_call, lookback):
                         kind = getattr(ev, "kind", KIND_COMMITTED)
                         # The cursor only follows COMMITTED. READABLE arrives first for the same
                         # block, so letting it advance the cursor would park it past a COMMITTED
@@ -174,22 +212,35 @@ class Subscribe:
                         # would never deliver it, losing that height's watermark refresh. Lagging
                         # the cursor only costs a few replayed events, which dedupe absorbs.
                         if ev.created_at and kind == KIND_COMMITTED:
-                            start = ev.created_at   # reconnect cursor: resume after the last event
+                            start = self._cursor = ev.created_at   # resume after the last event
                         wait = RECONNECT_MIN_S      # an event means this connection is fine, reset the backoff
                         if kind == KIND_READABLE and not self.early_read:
                             continue
                         if kind not in (KIND_COMMITTED, KIND_READABLE):
                             continue
-                        yield ev.table_id, Block.from_block_data(ev.block), kind
+                        yield ev.table_id, WorldStateReadyEvent.from_block_data(ev.block), kind
                     why = "the server ended the subscription stream normally"
                 except Exception as e:   # noqa: BLE001 -- any exception only means "this connection is gone"
                     if self._stop.is_set():
                         break            # we cancelled it ourselves, this is not a fault
-                    if start is not None and _rejected_request(e):
-                        # The server rejected the request, most often because the cursor is outside
-                        # the replay window. Retrying with the same cursor changes nothing, so drop
-                        # it and listen to new blocks only (missed blocks are recovered by hole filling).
-                        start = None
+                    if _rejected_request(e) and start is None and self.lookback:
+                        # The server refused the **lookback** -- the caller named a window it
+                        # cannot serve (a block count reaching past the one-hour replay window).
+                        # Retrying changes nothing, and quietly dropping to live-only would hand
+                        # back a different subscription than the one that was asked for, with the
+                        # missing blocks never mentioned. Let it surface so the caller can lower
+                        # lookback or backfill that range instead.
+                        raise
+                    if _rejected_request(e):
+                        # A **cursor** the server will not accept, which past the replay window is
+                        # what an outage longer than an hour looks like. Retrying with the same
+                        # cursor changes nothing, so drop it and listen to new blocks only; the
+                        # blocks in between are recovered by hole filling. Lookback is not used as
+                        # a fallback here -- it reaches back from the chain head, not from where
+                        # the cursor stopped, so it would replay a window that has nothing to do
+                        # with the gap.
+                        start = self._cursor = None
+                        self.lookback = 0
                         why = f"the server rejected this subscription ({e}) -> dropping the cursor, listening to new blocks only"
                     else:
                         why = f"subscription stream broke ({type(e).__name__}: {e})"
@@ -223,32 +274,6 @@ class Subscribe:
             self._cancel_call()
 
 
-class _RecentBlocks:
-    """The `(table, height)` pairs already yielded, over a bounded window.
-
-    Bounded rather than a plain set because `listen()` is meant to run for the life of the process,
-    and an unbounded one grows with every block forever. The window only has to outlive the gap
-    between a block's two announcements (tens of milliseconds, measured in prod) and the repeats
-    the stream produces on reconnect, so RECENT_BLOCKS is generous by a wide margin.
-    """
-
-    def __init__(self, keep=RECENT_BLOCKS):
-        self._keep = keep
-        self._order = deque()
-        self._seen = set()
-
-    def add(self, table_id, height) -> bool:
-        """Record a block, returning True the first time it is seen (i.e. "yield this one")."""
-        key = (table_id, height)
-        if key in self._seen:
-            return False
-        self._seen.add(key)
-        self._order.append(key)
-        if len(self._order) > self._keep:
-            self._seen.discard(self._order.popleft())
-        return True
-
-
 def _fresh_enough(start):
     """Clamp the reconnect cursor into the server's replay window (see CURSOR_MAX_AGE_S). None passes through."""
     if start is None:
@@ -265,3 +290,28 @@ def _rejected_request(e) -> bool:
         return isinstance(e, grpc.RpcError) and e.code() == grpc.StatusCode.INVALID_ARGUMENT
     except Exception:   # grpc not installed / no code available: treat it as an ordinary fault
         return False
+
+
+def _as_names(value, field: str) -> list:
+    """Normalise `tables` / `requires` into a list of table ids.
+
+    A single table (or id) is accepted as well as a list of them, because subscribing to one table
+    is the common case and `tables=[t]` is noise. Table objects contribute their `.name`.
+    """
+    if value is None:
+        return []
+    if isinstance(value, (str, bytes)) or hasattr(value, "name"):
+        value = [value]           # a single table, not an iterable of them
+    try:
+        items = list(value)
+    except TypeError:
+        raise TypeError(
+            f"{field} takes a table (or table id), or a list of them, got "
+            f"{type(value).__name__}") from None
+    names = []
+    for t in items:
+        name = getattr(t, "name", t)
+        if not isinstance(name, str) or not name:
+            raise TypeError(f"{field} contains something that is not a table or a table id: {t!r}")
+        names.append(name)
+    return names

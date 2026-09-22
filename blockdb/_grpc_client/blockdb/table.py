@@ -107,17 +107,27 @@ def _block_id(block) -> str:
     """Anchor -> the block id to send.
 
     The wire takes a plain `block_id` and the server resolves the height and
-    timestamp behind it. A Block object is still accepted -- Subscribe yields
-    them, and get_block_rows takes one -- and contributes only its id, which is
-    all any of these calls ever needed from it.
+    timestamp behind it. An object is accepted too and contributes only its id,
+    which is all any of these calls ever needed from it: `WorldStateReadyEvent`
+    (what Subscribe yields) spells it `block_id`, and the older Block spelled
+    it `id`.
 
-    An empty string means "no anchor", which reads the latest state.
+    An object with neither raises rather than answering "". Empty means "no
+    anchor", i.e. read the latest state / write with no block, so guessing it
+    here would turn a wrong object into a silently different query.
     """
     if block is None:
         return ""
     if isinstance(block, str):
         return block
-    return getattr(block, "id", "") or ""
+    for attr in ("block_id", "id"):
+        value = getattr(block, attr, None)
+        if value:
+            return str(value)
+    raise TypeError(
+        f"expected a block id, or an object carrying one (block_id / id), got "
+        f"{type(block).__name__}. Passing something else would read as 'no anchor' -- the latest "
+        "state rather than this block.")
 
 
 def _align(resp, requested: int) -> list:
@@ -222,6 +232,11 @@ def get_block_rows(table_id: str, block) -> list:
     )
     req = block_pb2.GetBlockRowsRequest(table_id=table_id, block_id=_block_id(block))
     resp = stub.GetBlockRows(req)
+    # An unset result means the block has no answer: the chain has no such block, or this table
+    # has not processed that height. Set-but-empty means the opposite -- processed, no rows. The
+    # two read back identically as a row count, so presence is what has to be tested.
+    if not resp.HasField("result"):
+        return None
     return _serde.resultset_to_rows(resp.result)
 
 

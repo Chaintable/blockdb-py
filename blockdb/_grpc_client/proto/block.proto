@@ -113,12 +113,19 @@ message GetBlockRowsRequest {
 }
 
 message GetBlockRowsResponse {
+  // Unset means the block has no answer yet: either the chain has no such block, or this table
+  // has not processed that height. A set result carrying no rows means the opposite -- the table
+  // processed the block and it genuinely holds nothing. Older servers always set result, so a set
+  // but empty result from one of those means "no information", not "empty block".
   ResultSet result = 1;
 }
 
 message BlockSubscribeRequest {
   repeated string table_ids = 1;
   optional int64 start_timestamp = 2;
+  // Blocks to walk back from each table's chain head before tailing live. 0 means live only.
+  // Mutually exclusive with start_timestamp.
+  optional int64 lookback = 3;
 }
 
 // Zero preserves the meaning of historical events that carry no kind.

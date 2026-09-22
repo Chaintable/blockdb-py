@@ -1,20 +1,22 @@
-"""Operator pipeline — chainable filter / deduplicate, serializes to Substrait-style JSON.
+"""Operator pipeline — the filter / dedup plan BlockX runs over a source table.
 
-Usage (this only builds the AST; the blockx side does not consume it yet, so the two are not
-integrated):
+    from blockdb import C
+    from blockdb.operator import filter, dedup
 
-    from blockdb import Column
-    from blockdb._operator import filter
-
-    op = (
-        filter(
-            (Column('value') > 0) &
-            ((Column('name') == 'Transfer') | (Column('name') == 'Deposit'))
-        )
-        .deduplicate(Column('tx_id'), Column('from_addr'))
-    )
+    op = filter((C.category == "Transfer") & (C.amount > 100)).dedup("tx_id", "log_index")
     op.to_dict()    # -> {"relations": [...]}
     op.to_json()    # -> str
+
+A chain starts at `filter()` or `dedup()`; there is no class to construct. **Every step returns a
+new plan** and leaves the receiver alone, so a shared prefix can safely branch:
+
+    base = filter(C.chain == "op")
+    a = base.dedup("tx_id")          # base is unchanged
+    b = base.filter(C.amount > 0)    # and so is a
+
+Consecutive filters fold into one `And`, so `filter(A).filter(B)` and `filter(A & B)` produce
+byte-identical output -- one filter relation either way, which is also what keeps the server free
+to push the predicate down.
 
 Output format (the substrait subset agreed with the team lead, covering only read / filter /
 deduplicate):
@@ -35,21 +37,14 @@ deduplicate):
 
 Conventions:
 - `named_table.names = ["source_table"]` is a placeholder; when blockx binds a concrete source
-  the server rewrites it to the trigger table name (or a `read(table)` entry point may be exposed
-  later so users can name it explicitly).
+  the server rewrites it to the trigger table name.
 - `base_schema.names` collects the columns the pipeline references, in **first-seen order** (the
-  order the selection placeholders appear in the filter scan, then the deduplicate keys).
+  order the selection placeholders appear in the filter scan, then the dedup keys).
 - The `struct_field.field` of every selection node is an index into `base_schema.names`.
 - Comparison / logical operators use substrait function names: equal / not_equal / lt / lte / gt /
   gte / and / or / not.
-- Literals are i64 / fp64 / string / boolean / binary (hex); a Python int is always i64.
-
-Implementation notes:
-- `_Expr / _Cmp / _BinLogical / _Not / _In` from `blockdb._column` are reused instead of building
-  a second expression hierarchy (the Column overloads already produce the full AST).
-- During construction a selection is a `{"_col_name": name}` placeholder; `to_dict()` scans once
-  to collect the column names and rewrites them into `{"field": idx}`, so users do not have to
-  declare a schema while building.
+- Literals are i32 / i64 / fp64 / string / boolean / binary (hex); a Python int is i32 when it
+  fits and i64 beyond that.
 """
 
 import json
@@ -162,41 +157,44 @@ def _col_name(c) -> str:
         return c.name
     if isinstance(c, str):
         return c
-    raise TypeError(f"expected Column or str, got {type(c).__name__}")
+    raise TypeError(f"expected a column name or C.<name>, got {type(c).__name__}")
 
 
-class Operator:
-    """Chainable operator pipeline. Built as `Operator().filter(...).deduplicate(...)`.
+class _Operator:
+    """A filter / dedup plan. Start one with `filter()` or `dedup()`; never construct it."""
 
-    Note: cascaded filters are not supported -- chaining `.filter(A).filter(B)` would produce
-    several filter operators and can block predicate pushdown, so it raises. Combine them into
-    one: `.filter(A & B)`.
-    """
+    __slots__ = ("_steps", "_source")
 
     def __init__(self, source: str = _SOURCE_PLACEHOLDER):
-        self._steps = []  # [("filter", expr_node) | ("deduplicate", [col_name, ...])]
+        self._steps = []  # [("filter", _Expr) | ("dedup", [col_name, ...])]
         self._source = source
 
-    def filter(self, expr) -> "Operator":
+    def _extend(self, steps) -> "_Operator":
+        """A copy carrying `steps`. Chaining never mutates the receiver, so a plan can be reused
+        as the shared prefix of several branches."""
+        clone = _Operator(self._source)
+        clone._steps = steps
+        return clone
+
+    def filter(self, expr) -> "_Operator":
         if not isinstance(expr, _Expr):
             raise TypeError(
-                f"filter() expects a Column expression, got {type(expr).__name__}"
-            )
-        if self._steps and self._steps[-1][0] == "filter":
-            raise ValueError(
-                "cascaded .filter() is not allowed: chaining "
-                ".filter(A).filter(B) creates multiple filter operators and can "
-                "block predicate pushdown. Combine the conditions into a single "
-                "filter with `&`, e.g. .filter(A & B)."
-            )
-        self._steps.append(("filter", _expr_to_substrait(expr)))
-        return self
+                f"filter() takes a column expression such as `C.amount > 100`, got "
+                f"{type(expr).__name__}")
+        steps = list(self._steps)
+        if steps and steps[-1][0] == "filter":
+            # Fold rather than append: two filter relations in a row would stop the server from
+            # pushing the predicate down, and `filter(A).filter(B)` means exactly `filter(A & B)`.
+            steps[-1] = ("filter", _BinLogical("And", steps[-1][1], expr))
+        else:
+            steps.append(("filter", expr))
+        return self._extend(steps)
 
-    def deduplicate(self, *cols) -> "Operator":
+    def dedup(self, *cols) -> "_Operator":
+        """Keep one row per distinct combination of these columns."""
         if not cols:
-            raise ValueError("deduplicate() requires at least one column")
-        self._steps.append(("deduplicate", [_col_name(c) for c in cols]))
-        return self
+            raise ValueError("dedup() needs at least one column")
+        return self._extend(self._steps + [("dedup", [_col_name(c) for c in cols])])
 
     def to_dict(self) -> dict:
         # 1) collect every referenced column (in first-seen order)
@@ -225,10 +223,14 @@ class Operator:
             if sf is not None:
                 _walk_record(sf.get("arguments", []))
 
+        conditions = []
         for kind, payload in self._steps:
             if kind == "filter":
-                _walk_record(payload)
-            else:  # deduplicate
+                node = _expr_to_substrait(payload)
+                conditions.append(node)
+                _walk_record(node)
+            else:  # dedup
+                conditions.append(None)
                 for k in payload:
                     _record(k)
 
@@ -257,18 +259,18 @@ class Operator:
             }
         ]
         prev_id = 0
-        for kind, payload in self._steps:
+        for (kind, payload), condition in zip(self._steps, conditions):
             if kind == "filter":
                 relations.append(
                     {
                         "filter": {
                             "common": {"direct": {}},
                             "input": {"relation_id": prev_id},
-                            "condition": _resolve(payload),
+                            "condition": _resolve(condition),
                         }
                     }
                 )
-            else:  # deduplicate
+            else:  # dedup
                 relations.append(
                     {
                         "deduplicate": {
@@ -294,12 +296,19 @@ class Operator:
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), ensure_ascii=False)
 
+    def __repr__(self):
+        steps = ", ".join(
+            f"filter({payload!r})" if kind == "filter" else f"dedup({', '.join(payload)})"
+            for kind, payload in self._steps
+        )
+        return f"<operator {steps or 'empty'}>"
 
-def filter(expr) -> Operator:
-    """Start a new operator chain with a filter step."""
-    return Operator().filter(expr)
+
+def filter(expr) -> _Operator:
+    """Start a plan with a filter step."""
+    return _Operator().filter(expr)
 
 
-def deduplicate(*cols) -> Operator:
-    """Start a new operator chain with a deduplicate step (also allowed as the first step)."""
-    return Operator().deduplicate(*cols)
+def dedup(*cols) -> _Operator:
+    """Start a plan with a dedup step (also allowed as the first step)."""
+    return _Operator().dedup(*cols)

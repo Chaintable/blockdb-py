@@ -81,36 +81,32 @@ endpoint 解析优先级（高 → 低）：
 **场景描述**
 日常分析里，你可能需要从一张 L1 表里捞「`created_at >= 1700000000`，且事件名是 `login` 或 `signup`」的所有行。SDK 提供两种姿势：
 
-- 条件简单、结果数可控 → `filter_rows(...)` 一次性拿回 list。
+- 条件简单、结果数可控 → `query(...)` 一次性拿回 list（手写 SQL 条件用 `find(...)`）。
 - 表很大、结果可能上百万行 → `scan_iter(...)` 流式逐行 yield，**绝不会把全表压进内存**。
 
 **示例代码**
 
 ```python
-from blockdb import NormalTable, Column, filter
+from blockdb import NormalTable, C
 
 events = NormalTable("demo.event_log")
 
-# 用 Column + filter 拼条件
+# 用 C 拼条件，条件本身不发请求
 # 等价 SQL: WHERE created_at >= 1700000000 AND name IN ('login', 'signup')
-where = filter(
-    (Column("created_at") >= 1700000000)
-    & Column("name").in_(["login", "signup"])
+q = events.filter(
+    (C.created_at >= 1700000000)
+    & C.name.in_(["login", "signup"])
 )
 
 # 姿势 A：结果小（< 几万行），一次性拿
-hits = events.filter_rows(
-    filters=where,
-    order_by="created_at asc",
-    limit=200,
-)
+hits = q.query(order_by="created_at asc", limit=200)
 print(f"got {len(hits)} rows")
 
 # 姿势 B：结果大（几百万行），流式逐行处理；内存稳定 O(1)
 import pandas as pd
 
 def gen():
-    for row in events.scan_iter("SELECT * FROM demo.event_log WHERE name = 'login'"):
+    for row in events.filter(C.name == "login").scan_iter():
         # 这里就是单行 dict，可以做过滤 / 转换
         yield row
 
@@ -128,9 +124,11 @@ if batch:
 
 **最佳实践提示**
 
-- `Column("col") <op> value` 拼出来的表达式支持 `&`（AND）、`|`（OR）、`~`（NOT），用括号写比 SQL 还清晰。`Column.in_([...])` 对应 `IN (...)`。
-- `filter_rows` 的 `filters` 不传就是全表过滤，`limit=0` 表示不限。
-- 表大于 10w 行就**默认用 `scan_iter`**——它走 server-streaming，逐行 yield，内存占用与行数无关。
+- `C.<列名> <op> value` 拼出来的表达式支持 `&`（AND）、`|`（OR）、`~`（NOT），`C.<列名>.in_([...])` 对应 `IN (...)`。列名跟 Python 关键字或属性撞了就写 `C["from"]`。
+- **一定用 `&` `|` `~`，不要用 `and` `or` `not`**：Python 没法重载这三个关键字，`(C.a == 1) and (C.b == 2)` 会静默只剩后半个条件。SDK 会直接报错而不是让它悄悄生效。另外 `&` 的优先级比 `==` 高，每个比较都要自己带括号。
+- **`query` 和 `scan` 是两个服务，不是「要不要分页」的区别**：`query` 是在线读，支持 `offset` / `limit` / `order_by`，受每 instance 限流；`scan` 走 server-streaming，不支持排序和分页。
+- 不加条件就是 `table.query(limit=...)`，`limit=0` 表示不限。
+- 表大于 10w 行就**默认用 `scan_iter()`**——逐行 yield，内存占用与行数无关。
 
 ---
 
@@ -140,70 +138,59 @@ if batch:
 做实时分析时，常见需求是：
 > 「`trace` 表每出一个 block 我要消费一次，但前提是 `token` 和 `addr` 这两张依赖表也已经把这个高度处理完了。」
 
-直接订阅会拿到乱序的多表事件，逻辑很乱。`Aligned` 就是把这件事**自动做掉**的状态机：
+直接订阅会拿到乱序的多表事件，逻辑很乱。`Subscribe` 自己就是这个状态机：
 
-- **trigger 表（`loose_align`）**：你真正想消费的事件源。
-- **depends 表（`strict_align`）**：必须先 ready 的依赖表。
-  Aligned 会自动检查依赖表的"共识高度"（已处理到哪个高度），只有 **trigger 表在 H 上 ready，且每个 depends 表的共识高度 ≥ H** 时，才把这个高度的 Block yield 出来。每个高度只 yield 一次。
+- **`tables`**：你真正想消费的事件源。一个高度要每张都写了才算数。
+- **`requires`**：必须先 ready 的依赖表。Subscribe 会自动查它们的"共识高度"（已连续处理到哪），只有 **`tables` 在 H 上都 ready，且每个 `requires` 的共识高度 ≥ H** 时，才吐出这个高度的 `WorldStateReadyEvent`（`block_id` / `block_height` / `block_timestamp`）。每个高度只吐一次。
 
 **示例代码**
 
 ```python
-from blockdb import EventTable, Aligned, Subscribe   # Subscribe = L2 区块订阅
+from blockdb import EventTable, Subscribe
 
-# 1) 准备三张表：一张作为 trigger，两张作为 depends
 trace = EventTable("chaintable.trace.eth")            # 我要消费的源
 token = EventTable("token.token_transfer.eth")        # 依赖：token 必须已处理到该高度
 addr  = EventTable("address.addresses.eth")           # 依赖：addr 必须已处理到该高度
 
-# 2) Subscribe 同时订阅这三张表的区块流
-sub = Subscribe(tables=[trace, token, addr])
+sub = Subscribe(tables=trace, requires=[token, addr], lookback=100)
 
-# 3) 用 Aligned 包一层，做对齐
-aligned = Aligned(
-    sub,
-    loose_align=[trace],          # trigger 表
-    strict_align=[token, addr],   # depends 表
-)
+for event in sub.listen():          # WorldStateReadyEvent
+    print(f"safe to consume trace @ height={event.block_height}, block_id={event.block_id}")
+    # 此刻 trace / token / addr 在 event.block_height 都已经 ready
+    rows = trace.get_block_rows(event.block_id)
 
-# 4) 像消费普通 generator 一样消费已对齐的 Block 流
-for block in aligned.listen():
-    print(f"safe to consume trace @ height={block.height}, block_id={block.id}")
-    # 此刻 trace / token / addr 在 block.height 都已经 ready，你的下游逻辑可以放心跑
-    # rows = trace.get_block_rows(block)
-    # ... 做你的聚合 / 下游写入 ...
+sub.close()
 ```
 
 **最佳实践提示**
 
-- `Subscribe` 内部有重连机制：**不管是报错断开还是服务端把 stream 正常收尾**（空闲超时 / 重启 / rebalance 都会），都会退避重连并带上最新游标；`listen()` 是长驻的，只有你 `close()` 或关掉生成器才结束。**直接 `for ... in aligned.listen():` 即可**，不需要自己写 try/except 重试。
+- **`tables` 和 `requires` 都可以只给一张表**，不用包成列表；给表对象或表名字符串都行。一张表可以同时出现在两边（既触发、又必须跟上），只会订阅一次。
+- **`lookback` 是区块数，含锚点块**：`lookback=100` 从 `链头-99` 开始，`0` = 只听新块。每张表按**自己那条链**的链头算，所以订不同链的表也是"各自的最近 N 块"。
+- **⚠️ 回放窗口只有 1 小时，跟你写多少块无关**。eth 12 秒一块，所以 lookback 超过约 300 就会被服务端直接拒：
+  ```
+  lookback 5000 on table "chain.event.eth" reaches back to ... (16h55m ago),
+  beyond the 1h0m0s subscribe.max_lookback
+  ```
+  这个错**会抛给你**，SDK 不会偷偷降级成"只听新块"——你要的窗口拿不到，必须让你知道，要么调小 lookback，要么用 `pipe.backfill(...)` 补那一段。
+- `Subscribe` 内部有重连机制：**不管是报错断开还是服务端把 stream 正常收尾**（空闲超时 / 重启 / rebalance 都会），都会退避重连并带上最新游标；`listen()` 是长驻的，只有你 `close()` 或关掉生成器才结束。直接 `for event in sub.listen():` 即可，不需要自己写 try/except 重试。
   - 要从别的线程叫停（比如主线程正卡在等事件、想切去补历史），调 `sub.close()`。
-  - 重连会带游标，断流期间的事件由服务端回放补上。但**服务端回放窗口只有 1 小时**，游标更老会被直接拒（`INVALID_ARGUMENT: start_timestamp exceeds max look back time`），所以重连前会把游标夹到 30 分钟以内——**断流超过半小时的那部分块会漏**，要求不漏就得自己按高度补洞（`pipe.backfill(...)`）。
-- 想从某个时间点起订，`start_at` 时间串和 epoch 秒都收，不用自己换算：
-  ```python
-  Subscribe(tables=[trace], start_at="2026-08-17T00:00:00Z")   # RFC3339，也可 +08:00
-  Subscribe(tables=[trace], start_at=1786924800)               # epoch 秒
-  ```
-  不带时区的串按 UTC 理解。不传 = 从最新开始。注意回放窗口只有 1 小时，起点更老会被服务端拒。
-- 不需要多表对齐？只订阅一张表就好：
-  ```python
-  for table_id, block in Subscribe(tables=[trace]).listen():
-      ...
-  ```
-- 依赖表如果漏处理了中间块（含空块没提交），"共识高度"会停在 gap 前——这就是 `Aligned` 想要的语义：**没全 ready 的高度坚决不放行**。所以驱动侧要保证每个块都提交 task（空块提交空 task 推进 watermark）。
-- **早读**：服务端在块落库前就会先通知一次"这块可以读了"，比落库早几百毫秒。**默认开着**，所以同一个块会来两次（先后顺序不保证），`Aligned` 按先到的那个放行，比只等落库早几百毫秒。要退回只看落库事件，传 `early_read=False`。
+  - 重连带的是**游标**（不是 lookback，那个只在第一次连接用）。断流期间的事件由服务端回放补上，但回放窗口同样只有 1 小时，游标更老会被拒，所以重连前会把它夹到 30 分钟以内——**断流超过半小时的那部分块会漏**，要求不漏就得自己按高度补洞。
+- **底下这条流是乱序的、而且会重复**（prod 实测）：回放顺序可能是 352, 354, 353, 355；同一个块同样的 block_id 会隔几十秒再发一次。`listen()` 已经把这两件事吞掉了——每个高度只吐一次。要看原始事件用 `listen_events()`，它给 `(table_id, Block, kind)`，不对齐、不去重。
+- 依赖表如果漏处理了中间块（含空块没提交），"共识高度"会停在 gap 前——这就是 `requires` 想要的语义：**没全 ready 的高度坚决不放行**。所以驱动侧要保证每个块都提交 task（空块提交空 task 推进 watermark）。
+- **早读（默认开）**：服务端在块落库前就会先通知一次"这块可以读了"。`listen()` 按**先到的那条**放行，所以比只等落库早——`chain.trace.eth` 上实测早 0.4~1.1 秒（块越大差越多）。要退回只看落库事件，传 `early_read=False`。
 
-  注意**早读只让"这张表有这个高度了"提前成立，不放宽任何依赖检查**：依赖表的共识高度仍然只由落库事件推动，所以一个高度还是要等所有依赖表都落库了才会放行。直接用 `Aligned` 就不用操心下面这些。自己消费原始事件的话，同一个块的两条要按高度去重：
+  **早读不放宽 join**：`requires` 表的共识高度仍然只由落库事件推动，所以一个高度还是要等每张 `requires` 都跟上了才吐出来。早读只让"这张表有这个高度了"（Check A）提前成立。
   ```python
-  sub = Subscribe(tables=[trace])
+  sub = Subscribe(tables=trace)
   seen = set()
-  for table_id, block, kind in sub.listen_events():   # kind: Subscribe.READABLE / Subscribe.COMMITTED
-      if block.height in seen:
+  for table_id, event, kind in sub.listen_events():   # kind: Subscribe.READABLE / Subscribe.COMMITTED
+      if event.block_height in seen:
           continue
-      seen.add(block.height)
-      rows = trace.get_block_rows(block)
+      seen.add(event.block_height)
+      rows = trace.get_block_rows(event.block_id)
   ```
-  两个坑：**别只听 READABLE**（超大 trace 块不进缓存、只有 COMMITTED，只听 READABLE 会静默漏掉最大的那批块），**别在事件层按区块去重**（COMMITTED 还负责推共识高度，吞掉它会让水位卡死、下游全停）。
+  两个坑：**别只听 READABLE**（超大 trace 块不进缓存、只有 COMMITTED，只听 READABLE 会静默漏掉最大的那批块），**别在事件层按区块去重**（COMMITTED 还负责推共识高度，吞掉它会让水位卡死、下游全停）。用 `listen()` 就不用操心这两条。
+- **`get_block_rows` 的 `None` 和 `[]` 不是一回事**：`[]` = 这块处理过、确实没产出；`None` = 还没有答案（链上没这块，或这张表还没处理到）。当成一样会把"还没做"读成"做完了是空的"。
 
 ---
 
@@ -502,15 +489,17 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 - `write(rows, block_id)`：按区块**原子**写入。只给区块 id 就够了——高度和时间戳由服务端查出来，并盖到每一行的三个保留列上。
 - `batch_write(rows, bundle_id)`：按 `bundle`（`int64` 高度区间标识）**原子**写入一批行。行数据**不走 gRPC**——SDK 直传 S3（服务端签的 presigned url），再通知服务端异步导入；返回 `True` 只代表 job 提交成功。前提是目标表已有服务端建好的 `<表名>._write` 表。
 - **bundle 路径的行格式要求**：一个 bundle 跨一千个块，没有单一区块可以盖戳，所以每行必须自带 `block_height` + `block_id` + `block_timestamp`（块元信息可从 `chain.block.<链>` 查），`HASH` / `TXID` 这类列必须是合法的 32 位 hex（服务端二进制存储，校验严格）。不满足会让 job 变 `failed`，且 `_write` 表里不记原因。
-- `Block` = `{id, height, timestamp}`，是订阅流吐出来的数据单位。
+- `WorldStateReadyEvent` = `{block_id, block_height, block_timestamp}`，是订阅流吐出来的数据单位——它说的是「到这个块为止，这个订阅描述的世界状态已经就绪」。字段名跟区块表行里的列名一致，所以从事件上取的和从行上读的是同一套拼写。传给读写接口的是 `block_id`（高度和时间戳由服务端从它解析）。
 
 ### 事件订阅 —— "虚拟智能合约"范式
 
-每次写区块成功，BlockDB 自动产出 **BlockWriteEvent**（含表名、Block 信息、Data Hash）。`Subscribe.listen()` 是无限生成器、断连自动重连，逐个 yield `(table_id, Block)`，实现"生产→通知→消费"闭环——业务代码像虚拟合约一样跟着区块心跳运行，还能从已建模的主题表起订，把链路变成表到表的 ETL 流水线。
+每次写区块成功，BlockDB 自动产出 **BlockWriteEvent**（含表名、Block 信息、Data Hash）。`Subscribe.listen()` 是无限生成器、断连自动重连，逐个 yield 对齐后的 `WorldStateReadyEvent`，实现"生产→通知→消费"闭环——业务代码像虚拟合约一样跟着区块心跳运行，还能从已建模的主题表起订，把链路变成表到表的 ETL 流水线。
 
-### Aligned —— 多表高度对齐
+### 多表高度对齐 —— `Subscribe(tables, requires)`
 
-状态机：trigger 表（`loose_align`）全部在高度 H ready **且** 每个 depends 表（`strict_align`）共识高度 ≥ H 才放行该 H 的 Block，每个高度只 yield 一次。**共识高度**直接问服务端（`EventTable.get_consensus_height()` / `GetConsensusHeight` rpc），SDK 不再自己扫 `_height` 区间表；服务端答 0 = 还没共识（没处理过，或覆盖没从 `start_height` 起）。
+状态机内建在 `Subscribe` 里（不再有单独的 `Aligned` 类）：`tables` 全部在高度 H ready **且** 每个 `requires` 共识高度 ≥ H 才放行该 H 的 `WorldStateReadyEvent`，每个高度只 yield 一次。**共识高度**直接问服务端（`EventTable.get_consensus_height()` / `GetConsensusHeight` rpc），SDK 不自己扫 `_height` 区间表；服务端答 0 = 还没共识（没处理过，或覆盖没从 `start_height` 起）。
+
+起点由 `lookback`（区块数，含锚点块，默认 100）决定，只在第一次连接生效；之后重连走内部游标。要原始的、不对齐不去重的按表事件用 `listen_events()`。
 
 ### TimeTable —— 物理时间维度
 

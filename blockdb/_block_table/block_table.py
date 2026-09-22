@@ -37,9 +37,13 @@ class _BlockTable:
     def get_block_rows(self, block):
         """Every row this table wrote for one block.
 
-        Returns a list; an empty one means the block was processed and produced nothing. It takes
-        the block explicitly because it asks about a block other than the table's anchor as often
-        as not.
+        **`None` and `[]` mean different things.** `[]` is an answer: the table processed that
+        block and it holds nothing. `None` is the absence of one -- either the chain has no such
+        block, or this table has not processed that height yet. Treating the two alike turns "not
+        done yet" into "done, empty", which is how a downstream ends up skipping a height for good.
+
+        It takes the block explicitly because it asks about a block other than the table's anchor
+        as often as not.
         """
         return _client.get_block_rows(self.name, block)
 
