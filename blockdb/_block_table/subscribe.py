@@ -30,7 +30,7 @@ written to tolerate it:
   because `_align` remembers what it has yielded.
 - **A block is announced twice, by kind.** READABLE as soon as it can be read, COMMITTED once it is
   durable; measured on `chain.trace.eth` in prod the gap is 0.4-1.1s. Both feed the alignment, so a
-  height becomes a candidate at whichever arrives first (`early_read=False` gives the committed
+  height becomes a candidate at whichever arrives first (`readiness=Committed` gives the committed
   ones only). This does not weaken the join -- see `_align` for why.
 
 `listen_events()` is the unaligned, per-table escape hatch that reports which kind each event is.
@@ -50,6 +50,7 @@ CURSOR_MAX_AGE_S -- the clamped-away blocks are missed and the caller fills thos
 (see blockx Pipeline.backfill).
 """
 
+import enum
 import threading
 import time
 
@@ -70,6 +71,24 @@ RECONNECT_LOG_INTERVAL_S = 60   # densest reconnect logging (do not flood when t
 CURSOR_MAX_AGE_S = 30 * 60
 
 
+class Readiness(enum.Enum):
+    """When a subscription counts a source table as having a height.
+
+    - `RowsReady` (the default): as soon as the block's rows can be read, which is announced
+      before it is committed -- 0.4-1.1s sooner on a big table.
+    - `Committed`: only once the block is committed to the database.
+
+    Either way a `requires` table is only counted as caught up once it is committed (see
+    Subscribe). Both members are also exported on their own: `from blockdb import RowsReady`.
+    """
+    Committed = "committed"
+    RowsReady = "rows_ready"
+
+
+Committed = Readiness.Committed
+RowsReady = Readiness.RowsReady
+
+
 class Subscribe:
     # Event kinds, for consumers of listen_events(). COMMITTED means the block is committed to
     # the database; READABLE means it can already be read (from the server's cache) but is not
@@ -77,7 +96,7 @@ class Subscribe:
     COMMITTED = KIND_COMMITTED
     READABLE = KIND_READABLE
 
-    def __init__(self, tables=None, requires=None, lookback=DEFAULT_LOOKBACK, early_read=True):
+    def __init__(self, tables=None, requires=None, lookback=DEFAULT_LOOKBACK, readiness=RowsReady):
         """`tables` are the sources a height has to appear in; `requires` are the tables that have
         to have reached consensus at that height before it is emitted.
 
@@ -89,19 +108,22 @@ class Subscribe:
         `head - 99`. 0 tails live only. Every table's window is resolved against its own chain, so
         subscribing to tables on different chains still means "the last N blocks of each".
 
-        `early_read` is **on**: the server announces a block as READABLE as soon as it can be read,
-        ahead of the committed announcement, and both feed the alignment -- so a height becomes a
-        candidate at whichever arrives first, 0.4-1.1s sooner on a big table. It does **not** weaken
-        the join: only a committed event moves a `requires` table's consensus height, so a height is
-        still held back until every required table is caught up at it. Pass `early_read=False` for
-        the committed events only.
+        `readiness` is `RowsReady` by default: the server announces a block as READABLE as soon as
+        its rows can be read, ahead of the committed announcement, and both feed the alignment -- so
+        a height becomes a candidate at whichever arrives first, 0.4-1.1s sooner on a big table. It
+        does **not** weaken the join: only a committed event moves a `requires` table's consensus
+        height, so a height is still held back until every required table is caught up at it. Pass
+        `readiness=Committed` for the committed events only.
         """
         self.tables = _as_names(tables, "tables")
         self.requires = _as_names(requires, "requires")
         self.lookback = int(lookback)
         if self.lookback < 0:
             raise ValueError(f"lookback is a number of blocks and cannot be negative: {lookback}")
-        self.early_read = early_read
+        if not isinstance(readiness, Readiness):
+            raise TypeError(f"readiness must be Committed or RowsReady (from blockdb import ...), "
+                            f"got {readiness!r}")
+        self.readiness = readiness
         # Cursor into the stream. It starts unset, meaning "use lookback"; the first event replaces
         # it with that event's created_at, so a reconnect resumes from there instead of replaying
         # the whole window again.
@@ -175,7 +197,7 @@ class Subscribe:
         heights; `listen()` is the normal way in.
 
         By default **a block arrives twice**: once as READABLE and once as COMMITTED, in either
-        order, and either one may be missing or repeated. (With `early_read=False` only COMMITTED
+        order, and either one may be missing or repeated. (With `readiness=Committed` only COMMITTED
         arrives.) Two rules for the consumer:
 
         - **Whichever arrives first wins, and dedupe by height yourself.** COMMITTED already
@@ -214,7 +236,7 @@ class Subscribe:
                         if ev.created_at and kind == KIND_COMMITTED:
                             start = self._cursor = ev.created_at   # resume after the last event
                         wait = RECONNECT_MIN_S      # an event means this connection is fine, reset the backoff
-                        if kind == KIND_READABLE and not self.early_read:
+                        if kind == KIND_READABLE and self.readiness is Committed:
                             continue
                         if kind not in (KIND_COMMITTED, KIND_READABLE):
                             continue
