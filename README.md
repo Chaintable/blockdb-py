@@ -177,7 +177,11 @@ sub.close()
   - 重连带的是**游标**（不是 lookback，那个只在第一次连接用）。断流期间的事件由服务端回放补上，但回放窗口同样只有 1 小时，游标更老会被拒，所以重连前会把它夹到 30 分钟以内——**断流超过半小时的那部分块会漏**，要求不漏就得自己按高度补洞。
 - **底下这条流是乱序的、而且会重复**（prod 实测）：回放顺序可能是 352, 354, 353, 355；同一个块同样的 block_id 会隔几十秒再发一次。`listen()` 已经把这两件事吞掉了——每个高度只吐一次。要看原始事件用 `listen_events()`，它给 `(table_id, Block, kind)`，不对齐、不去重。
 - 依赖表如果漏处理了中间块（含空块没提交），"共识高度"会停在 gap 前——这就是 `requires` 想要的语义：**没全 ready 的高度坚决不放行**。所以驱动侧要保证每个块都提交 task（空块提交空 task 推进 watermark）。
-- **早读（默认开）**：服务端在块落库前就会先通知一次"这块可以读了"。`listen()` 按**先到的那条**放行，所以比只等落库早——`chain.trace.eth` 上实测早 0.4~1.1 秒（块越大差越多）。要退回只看落库事件，传 `early_read=False`。
+- **`readiness`：什么时候算"这张表有这个高度了"**，默认 `RowsReady`（早读）：服务端在块落库前就会先通知一次"这块的行可以读了"。`listen()` 按**先到的那条**放行，所以比只等落库早——`chain.trace.eth` 上实测早 0.4~1.1 秒（块越大差越多）。要退回只看落库事件，传 `readiness=Committed`：
+  ```python
+  from blockdb import Subscribe, Committed, RowsReady   # 也可以 from blockdb import Readiness，写 Readiness.Committed
+  sub = Subscribe(tables=[t1, t2], requires=None, lookback=100, readiness=Committed)
+  ```
 
   **早读不放宽 join**：`requires` 表的共识高度仍然只由落库事件推动，所以一个高度还是要等每张 `requires` 都跟上了才吐出来。早读只让"这张表有这个高度了"（Check A）提前成立。
   ```python
