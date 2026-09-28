@@ -29,6 +29,7 @@ server, because a time table's `_write` has no error_message column at all: a re
 the whole job into a bare `failed` with no reason anywhere.
 """
 
+import struct as _struct
 import urllib.error
 import urllib.request
 
@@ -110,8 +111,8 @@ def _time_at(value) -> str:
 def _time_rows(rows):
     """Validate time-table rows and yield them normalised, one at a time.
 
-    A generator so a large batch is never materialised twice: encode_rows iterates it once while
-    serialising.
+    A generator so a large batch is never materialised twice: encode_time_rows iterates it once
+    while serialising.
     """
     for index, row in enumerate(rows):
         if not isinstance(row, dict):
@@ -134,6 +135,103 @@ def _time_rows(rows):
                 f"row {index} value {value!r} is not a number; the server stores it as a float"
             ) from None
         yield {"id": row["id"], "time_at": _time_at(row["time_at"]), "value": value}
+
+
+_INT64_MIN, _INT64_MAX = -(1 << 63), (1 << 63) - 1
+
+
+def _map_entry(key_part: bytes, value_pb: bytes) -> bytes:
+    """One `fields` map entry of a WriteRow: tag 1, then {key: tag 1, value: tag 2}."""
+    entry = key_part + b"\x12" + _varint(len(value_pb)) + value_pb
+    return b"\x0a" + _varint(len(entry)) + entry
+
+
+def _string_value(s: str) -> bytes:
+    raw = s.encode("utf-8")
+    return b"\x0a" + _varint(len(raw)) + raw  # Value.string_value = 1
+
+
+def _scalar_value(v):
+    """A Value's bytes for the types a time row's id and value take, or None for anything else.
+
+    Mirrors _serde.py_to_value for str / int / float; bool (an int subclass) and every other type
+    return None so the caller falls back to protobuf, which keeps its conversions and its errors.
+    """
+    t = type(v)
+    if t is str:
+        return _string_value(v)
+    if t is int:
+        if not _INT64_MIN <= v <= _INT64_MAX:
+            return None  # protobuf raises for these; let it
+        return b"\x10" + _varint(v & 0xFFFFFFFFFFFFFFFF)  # Value.int_value = 2, two's complement
+    if t is float:
+        return b"\x19" + _struct.pack("<d", v)  # Value.double_value = 3, fixed64
+    return None
+
+
+_ID_KEY = b"\x0a\x02id"
+_TIME_AT_KEY = b"\x0a\x07time_at"
+_VALUE_KEY = b"\x0a\x05value"
+# The value entry of a float, up to its 8 bytes: entry length 18, key, Value length 9, double tag.
+_FLOAT_VALUE_ENTRY = b"\x0a\x12" + _VALUE_KEY + b"\x12\x09\x19"
+
+
+def encode_time_rows(rows):
+    """encode_rows for normalised time rows ({id, time_at, value}, as _time_rows yields them).
+
+    Same output as encode_rows (the map entries may come in another order, which carries no
+    meaning), but the bytes are written by hand: building a WriteRow per row through the protobuf
+    API was most of what is left of a batch write's client time once time_at parsing got cheap.
+    time_at's entry is cached, since a batch usually repeats one instant. A row whose id or value
+    is of a type not handled here goes through protobuf as before.
+    """
+    buf = bytearray()
+    count = 0
+    time_at_entries = {}
+    row_pb = common_pb2.WriteRow()
+    pack_double = _struct.Struct("<d").pack
+    for row in rows:
+        row_id = row["id"]
+        value = row["value"]
+        time_at_entry = time_at_entries.get(row["time_at"])
+        # The usual row -- a short string id, a float value, a time_at seen before -- inlined: every
+        # length then fits in one byte, and the helper calls below were most of the cost.
+        if type(row_id) is str and type(value) is float and time_at_entry is not None:
+            raw = row_id.encode("utf-8")
+            n = len(raw)
+            if n < 120:
+                id_entry = (b"\x0a" + bytes((n + 8,)) + b"\x0a\x02id\x12" + bytes((n + 2,))
+                            + b"\x0a" + bytes((n,)) + raw)
+                payload = id_entry + time_at_entry + _FLOAT_VALUE_ENTRY + pack_double(value)
+                buf += bytes((len(payload),)) if len(payload) < 0x80 else _varint(len(payload))
+                buf += payload
+                count += 1
+                continue
+        id_pb = _scalar_value(row_id)
+        value_pb = _scalar_value(value)
+        if id_pb is None or value_pb is None:
+            row_pb.Clear()
+            for key, value in row.items():
+                row_pb.fields[key].CopyFrom(_serde.py_to_value(value))
+            payload = row_pb.SerializeToString()
+        else:
+            time_at = row["time_at"]
+            time_at_entry = time_at_entries.get(time_at)
+            if time_at_entry is None:
+                time_at_entry = _map_entry(_TIME_AT_KEY, _string_value(time_at))
+                if len(time_at_entries) < 4096:
+                    time_at_entries[time_at] = time_at_entry
+            payload = (_map_entry(_ID_KEY, id_pb) + time_at_entry
+                       + _map_entry(_VALUE_KEY, value_pb))
+        buf += _varint(len(payload))
+        buf += payload
+        count += 1
+    if len(buf) > _MAX_OBJECT_BYTES:
+        raise ValueError(
+            f"the batch write object is {len(buf)} bytes, above the single-upload limit of "
+            f"{_MAX_OBJECT_BYTES} bytes; split rows into several jobs"
+        )
+    return bytes(buf), count
 
 
 def upload(data_url: str, payload: bytes) -> None:
@@ -259,7 +357,7 @@ def batch_upsert_time_rows(table_id: str, rows) -> str:
     Compaction never spans jobs, so keep one id's time range inside one job -- and out of two
     concurrent jobs, which the worker does run in parallel for the same table.
     """
-    payload, row_count = encode_rows(_time_rows(rows))
+    payload, row_count = encode_time_rows(_time_rows(rows))
     job_id, data_url = init_write_job(table_id, "time_upsert")
     upload(data_url, payload)
     return commit_write_job(table_id, job_id, row_count)
