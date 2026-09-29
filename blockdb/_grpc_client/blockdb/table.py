@@ -82,9 +82,9 @@ def upsert_rows(table_id: str, rows: list, condition=None) -> str:
     stub = connection.get_stub("table_write", table_pb2_grpc.TableWriteServiceStub)
     req = table_pb2.UpsertRowsRequest(
         table_id=table_id,
-        rows=_serde.rows_to_writerows(rows),
         condition=_serde.build_upsert_condition(condition),
     )
+    _serde.add_writerows(req.rows, rows)
     # Waits out the proxy's rate limit and the server's per-table write queue (see backpressure);
     # both reject before anything is written, so the retry is not a second write.
     resp = backpressure.call("UpsertRows", lambda: stub.UpsertRows(req), table_id=table_id)
@@ -244,11 +244,8 @@ def get_block_rows(table_id: str, block) -> list:
 
 def upsert_block(table_id: str, block, rows: list) -> str:
     stub = connection.get_stub("block_write", block_pb2_grpc.BlockWriteServiceStub)
-    req = block_pb2.UpsertBlockRequest(
-        table_id=table_id,
-        block_id=_block_id(block),
-        rows=_serde.rows_to_writerows(rows),
-    )
+    req = block_pb2.UpsertBlockRequest(table_id=table_id, block_id=_block_id(block))
+    _serde.add_writerows(req.rows, rows)
     # Waits out the proxy's rate limit and the server's per-table write queue (see
     # backpressure); both reject before reaching the write itself, so a retry is safe.
     resp = backpressure.call("UpsertBlock", lambda: stub.UpsertBlock(req), table_id=table_id)
@@ -282,11 +279,8 @@ def batch_get_values(table_id: str, row_ids, time_at: str) -> list:
 def upsert_time_rows(table_id: str, time_at: str, rows: list) -> str:
     """Bulk upsert of many rows into one time bucket. A time_at inside a row is ignored by the server."""
     stub = connection.get_stub("time_write", time_pb2_grpc.TimeWriteServiceStub)
-    req = time_pb2.UpsertTimeRowsRequest(
-        table_id=table_id,
-        time_at=time_at,
-        rows=_serde.rows_to_writerows(rows),
-    )
+    req = time_pb2.UpsertTimeRowsRequest(table_id=table_id, time_at=time_at)
+    _serde.add_writerows(req.rows, rows)
     # Waits out the proxy's rate limit and the server's per-table write queue (see
     # backpressure); both reject before reaching the write itself, so a retry is safe.
     resp = backpressure.call("UpsertTimeRows", lambda: stub.UpsertTimeRows(req),
