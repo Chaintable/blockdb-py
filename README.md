@@ -129,6 +129,7 @@ if batch:
 - **`query` 和 `scan` 是两个服务，不是「要不要分页」的区别**：`query` 是在线读，支持 `offset` / `limit` / `order_by`，受每 instance 限流；`scan` 走 server-streaming，不支持排序和分页。
 - 不加条件就是 `table.query(limit=...)`，`limit=0` 表示不限。
 - 表大于 10w 行就**默认用 `scan_iter()`**——逐行 yield，内存占用与行数无关。
+- 只要部分列就加 `.select(...)`：`events.filter(C.name == "login").select(C.id, C.created_at).scan_iter()`，也可以不带条件直接 `events.select(C.id).scan()`。列可以写 `C.xxx` 或字符串，再 `select` 一次是替换不是追加。**只对 `scan` / `scan_iter` 生效**；`query` 的在线读接口不支持挑列，加了 `select` 会打一行提醒、照常返回全部列。
 
 ---
 

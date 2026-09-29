@@ -44,6 +44,14 @@ class NormalTable:
         """
         return Query(self.name).filter(expr)
 
+    def select(self, *columns) -> Query:
+        """Start a query that reads only these columns: `table.select(C.id, C.amount).scan()`.
+
+        Chains with filter() in either order. Only scan() / scan_iter() honour it; query()
+        returns every column. See `blockdb._query.Query.select`.
+        """
+        return Query(self.name).select(*columns)
+
     def query(self, offset: int = 0, limit: int = 0, order_by: str = "") -> list:
         """The whole table as an online read, for when there is nothing to filter on.
 
