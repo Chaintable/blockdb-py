@@ -82,7 +82,7 @@ def _varint(n: int) -> bytes:
 
 
 def encode_rows(rows):
-    """list[dict] (or any iterable) -> (protodelim byte string, row count).
+    """list[dict] (or any iterable) -> (protodelim bytes as a bytearray, row count).
 
     A single WriteRow is Clear()ed and reused instead of allocating a message per row; rows may be
     a generator and is iterated only once.
@@ -92,8 +92,9 @@ def encode_rows(rows):
     row_pb = common_pb2.WriteRow()
     for row in rows:
         row_pb.Clear()
-        for key, value in row.items():
-            row_pb.fields[key].CopyFrom(_serde.py_to_value(value))
+        # Fills the map in place; allocating a Value per cell and CopyFrom-ing it in took about
+        # 40% of the encode. Same bytes.
+        _serde.set_row_fields(row_pb, row)
         payload = row_pb.SerializeToString()
         buf += _varint(len(payload))
         buf += payload
@@ -103,7 +104,9 @@ def encode_rows(rows):
             f"the batch write object is {len(buf)} bytes, above the single-upload limit of "
             f"{_MAX_OBJECT_BYTES} bytes; split rows into several jobs"
         )
-    return bytes(buf), count
+    # The bytearray itself, not bytes(buf): that copy doubled the peak memory of an upload that
+    # can run to gigabytes. urllib sends any bytes-like object.
+    return buf, count
 
 
 # A time table's schema is fixed, and the server rejects a row that does not carry exactly these
@@ -245,7 +248,7 @@ def encode_time_rows(rows):
             f"the batch write object is {len(buf)} bytes, above the single-upload limit of "
             f"{_MAX_OBJECT_BYTES} bytes; split rows into several jobs"
         )
-    return bytes(buf), count
+    return buf, count  # not bytes(buf), see encode_rows
 
 
 class _UploadError(RuntimeError):

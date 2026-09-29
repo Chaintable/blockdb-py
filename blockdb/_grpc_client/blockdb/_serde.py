@@ -163,6 +163,18 @@ def set_row_fields(wr, row) -> None:
             raise TypeError(f"unsupported Value type: {type(v).__name__}")
 
 
+def add_writerows(repeated, rows) -> None:
+    """Append rows (list[dict]) to a request's repeated WriteRow field, filling each in place.
+
+    Preferred over passing rows_to_writerows(...) to a request constructor, which builds every
+    WriteRow once and then has protobuf copy it into the request -- about a third of a write's
+    client time. The message is the same (map entries may serialise in another order, which
+    carries no meaning).
+    """
+    for row in rows:
+        set_row_fields(repeated.add(), row)
+
+
 def rows_to_writerows(rows: list) -> list:
     """list[dict] → list[common_pb2.WriteRow]."""
     out = []
