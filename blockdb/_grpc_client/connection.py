@@ -3,8 +3,7 @@
 Every service goes over UDS through the notebook execution engine's proxy (PROXY_SOCKET_PATH must
 be set). Path: sdk --UDS--> proxy --TCP--> blockDB.
 The proxy forwards to the matching backend by gRPC method path /blockdb.v1.<Service>/<Method>.
-Direct ELB or intranet endpoints are no longer supported; the explicit endpoint argument is for
-debugging only.
+Direct ELB or intranet endpoints are no longer supported.
 """
 
 import os
