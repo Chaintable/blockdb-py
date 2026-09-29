@@ -29,7 +29,10 @@ server, because a time table's `_write` has no error_message column at all: a re
 the whole job into a bare `failed` with no reason anywhere.
 """
 
+import random
 import struct as _struct
+import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -47,6 +50,17 @@ from blockdb._time_str import to_rfc3339 as _to_rfc3339  # noqa: E402
 # Upload timeout for a single PUT (seconds). The upload sends the whole object in one go, so give
 # bulk writes plenty of time.
 _UPLOAD_TIMEOUT = 600
+
+# Retrying a failed PUT. S3 answers a burst of uploads with 503 Slow Down, and one such answer used
+# to fail the whole write: the job stayed prepared and expired 4h later. PUT to a presigned url is
+# idempotent (the same key is overwritten, and commit only happens after a success), so a transient
+# failure is retried: 5xx, 408/429, and connection-level errors. A 4xx such as 403 (an expired or
+# bad signature) would answer the same again and is raised at once.
+_UPLOAD_ATTEMPTS = 6                # 5 retries, sleeping ~1+2+4+8+16s between them
+_UPLOAD_RETRY_BASE_S = 1.0
+# The url is signed for 1h from init. Past this much time spent uploading, no new attempt is
+# started, so the last one (up to _UPLOAD_TIMEOUT long) still ends inside the signature.
+_UPLOAD_RETRY_WINDOW_S = 45 * 60
 
 # S3 caps a single PutObject at 5 GiB; beyond that multipart is required, which this SDK does not
 # implement, so it raises instead.
@@ -234,13 +248,15 @@ def encode_time_rows(rows):
     return bytes(buf), count
 
 
-def upload(data_url: str, payload: bytes) -> None:
-    """PUT the serialised object to the presigned url.
+class _UploadError(RuntimeError):
+    """One failed PUT; `retryable` says whether another attempt could go differently."""
 
-    The presigned url only signs the host, so extra request headers do not affect the signature. A
-    failure raises: the job stays prepared, the server expires it after 4h, and retrying just means
-    going through init again.
-    """
+    def __init__(self, message: str, retryable: bool):
+        super().__init__(message)
+        self.retryable = retryable
+
+
+def _put(data_url: str, payload: bytes) -> None:
     req = urllib.request.Request(
         data_url,
         data=payload,
@@ -252,11 +268,38 @@ def upload(data_url: str, payload: bytes) -> None:
             status = resp.status
     except urllib.error.HTTPError as e:  # S3 error bodies are XML; include them, they help
         body = e.read(4096).decode("utf-8", "replace")
-        raise RuntimeError(f"batch write upload failed: HTTP {e.code} {body}") from e
+        raise _UploadError(f"batch write upload failed: HTTP {e.code} {body}",
+                           retryable=e.code >= 500 or e.code in (408, 429)) from e
     except urllib.error.URLError as e:
-        raise RuntimeError(f"batch write upload failed: {e.reason}") from e
+        raise _UploadError(f"batch write upload failed: {e.reason}", retryable=True) from e
+    except OSError as e:  # a timeout or reset mid-transfer, raised outside URLError
+        raise _UploadError(f"batch write upload failed: {type(e).__name__}: {e}",
+                           retryable=True) from e
     if not 200 <= status < 300:
-        raise RuntimeError(f"batch write upload failed: HTTP {status}")
+        raise _UploadError(f"batch write upload failed: HTTP {status}", retryable=False)
+
+
+def upload(data_url: str, payload: bytes) -> None:
+    """PUT the serialised object to the presigned url, retrying a transient failure.
+
+    The presigned url only signs the host, so extra request headers do not affect the signature. A
+    failure that outlives the retries raises: the job stays prepared, the server expires it after
+    4h, and retrying just means going through init again.
+    """
+    started = time.monotonic()
+    delay = _UPLOAD_RETRY_BASE_S
+    for attempt in range(1, _UPLOAD_ATTEMPTS + 1):
+        try:
+            _put(data_url, payload)
+            return
+        except _UploadError as e:
+            if (not e.retryable or attempt == _UPLOAD_ATTEMPTS
+                    or time.monotonic() - started + delay > _UPLOAD_RETRY_WINDOW_S):
+                raise
+            print(f"[blockdb] {e} -- retrying the upload in {delay:.0f}s "
+                  f"(attempt {attempt}/{_UPLOAD_ATTEMPTS})", file=sys.stderr, flush=True)
+        time.sleep(random.uniform(delay / 2, delay))
+        delay *= 2
 
 
 # ---------- the three RPCs ----------
