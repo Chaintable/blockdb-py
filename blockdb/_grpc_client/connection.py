@@ -19,6 +19,61 @@ _CHANNEL_OPTIONS = [
     ("grpc.max_send_message_length", _MAX_MSG_BYTES),
 ]
 
+# Default deadline for a unary RPC that sets none of its own.
+#
+# Without one, a call to a proxy or server that has wedged waits forever: the caller neither gets an
+# answer nor an error to retry on. The value is a backstop against a hang, not a latency target --
+# every unary call measured so far answers in milliseconds to seconds (writes are only enqueued
+# server-side, and backpressure rejections come back at once), so 300s is two orders of magnitude of
+# margin. BLOCKDB_RPC_TIMEOUT_S overrides it, read per call; 0 turns it off.
+#
+# Deliberately left without a deadline:
+#   - streaming RPCs (Scan, Subscribe): a scan of a large table legitimately runs long and a
+#     subscription is meant to stay open indefinitely, so a total-time deadline would cut both off
+#     in normal operation. Only unary-unary calls are intercepted.
+#   - channels from set_channel_factory (the blockx executor's in-process bridge): that runtime owns
+#     its own call handling, and this module does not change it.
+_RPC_TIMEOUT_ENV = "BLOCKDB_RPC_TIMEOUT_S"
+_DEFAULT_RPC_TIMEOUT_S = 300.0
+
+
+def _rpc_timeout():
+    """The default deadline in seconds, or None for none."""
+    raw = os.environ.get(_RPC_TIMEOUT_ENV, "")
+    if not raw:
+        return _DEFAULT_RPC_TIMEOUT_S
+    try:
+        value = float(raw)
+    except ValueError:
+        return _DEFAULT_RPC_TIMEOUT_S
+    return value if value > 0 else None
+
+
+class _CallDetails(grpc.ClientCallDetails):
+    def __init__(self, method, timeout, metadata, credentials, wait_for_ready, compression):
+        self.method = method
+        self.timeout = timeout
+        self.metadata = metadata
+        self.credentials = credentials
+        self.wait_for_ready = wait_for_ready
+        self.compression = compression
+
+
+class _DefaultDeadline(grpc.UnaryUnaryClientInterceptor):
+    """Give a unary call the default deadline when the caller passed none; an explicit one wins."""
+
+    def intercept_unary_unary(self, continuation, details, request):
+        if details.timeout is None:
+            timeout = _rpc_timeout()
+            if timeout is not None:
+                details = _CallDetails(
+                    details.method, timeout, details.metadata, details.credentials,
+                    getattr(details, "wait_for_ready", None), getattr(details, "compression", None))
+        return continuation(details, request)
+
+
+_DEFAULT_DEADLINE = _DefaultDeadline()
+
 # Custom channel factory.  When set, _channel() delegates to it instead of
 # creating a real gRPC channel.  This lets callers (e.g. blockx_executor)
 # intercept all gRPC calls without modifying any other blockdb-py code.
@@ -123,7 +178,8 @@ def _channel(kind: str):
         else:
             target = _proxy_target()
             _log_route(kind, target, "proxy(UDS)")
-            channel = grpc.insecure_channel(target, options=_CHANNEL_OPTIONS)
+            channel = grpc.intercept_channel(
+                grpc.insecure_channel(target, options=_CHANNEL_OPTIONS), _DEFAULT_DEADLINE)
         _channel_cache[kind] = channel
         return channel
 
