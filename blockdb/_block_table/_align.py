@@ -139,11 +139,17 @@ class Aligner:
             # committed one instead would give up the 0.4-1.1s early read is for -- and would drop
             # blocks outright, because an oversized trace block skips the server cache and is only
             # ever announced as COMMITTED.
+            #
+            # A height already emitted is not marked again. Its second announcement (the COMMITTED
+            # after a READABLE, or a re-publish) always arrives after `_judge` dropped what was
+            # held for it, so marking it would leave an entry nothing ever clears -- one per block
+            # per source, for the life of the process, and every diff-range scan below walks them.
             h = event.block_height
-            self._ready[table_id].add(h)
-            self._blocks[table_id][h] = event
-            for out in self._judge([h]):
-                yield out
+            if h not in self._yielded:
+                self._ready[table_id].add(h)
+                self._blocks[table_id][h] = event
+                for out in self._judge([h]):
+                    yield out
         if table_id in self._requires and kind == KIND_COMMITTED:
             # A required table acts on the **committed announcement alone**, because that is the
             # only kind that moves a consensus height: READABLE here would spend a
