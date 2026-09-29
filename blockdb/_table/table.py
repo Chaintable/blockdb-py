@@ -70,18 +70,25 @@ class NormalTable:
         """
         return _client.filter_rows(self.name, filters, order_by, limit, offset)
 
-    def scan(self, sql: str) -> list:
-        """Buffered scan of one complete SQL statement, returning list[dict].
+    def scan(self, sql: str = None) -> list:
+        """Buffered scan returning list[dict]. With no argument, the whole table, every column.
 
-        `table.filter(...).scan()` is the spelling to reach for. This one takes the whole statement
-        (proto: `string sql = 1`) and forwards it as-is -- `self.name` takes no part in building it,
-        so the FROM clause is the caller's to write. It stays because the SELECT list, expressions
-        and joins a statement can carry have no equivalent in the expression form.
+        For part of the table or some of the columns, chain it: `table.filter(...).scan()`,
+        `table.select(...).scan()`. Passing `sql` scans that complete statement as-is -- the FROM
+        clause is the caller's to write and `self.name` takes no part in it; it stays only for what
+        the chain cannot express yet (expressions, joins).
         """
+        if sql is None:
+            return Query(self.name).scan()
         return _client.scan(sql)
 
-    def scan_iter(self, sql: str):
-        """Streaming scan of one complete SQL statement: a generator yielding row by row."""
+    def scan_iter(self, sql: str = None):
+        """Streaming scan, a generator yielding row by row. With no argument, the whole table.
+
+        Same as scan() otherwise; reach for it when the result may not fit in memory.
+        """
+        if sql is None:
+            return Query(self.name).scan_iter()
         return _client.scan_iter(sql)
 
     def write(self, rows, condition=None) -> bool:

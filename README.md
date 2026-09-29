@@ -321,23 +321,25 @@ TimeTable("demo.prices").batch_write([
 
 | 方法 | 行为 | 内存 | 选什么 |
 |------|------|------|--------|
-| `scan(sql)` | 把 stream 一次性吃完，返回 `list[dict]` | 与结果集行数成正比，**全部驻内存** | 结果 ≤ 几万行 |
-| `scan_iter(sql)` | 返回 generator，逐行 `yield` | O(1)，与结果集大小无关 | 大表 / 不确定多大 / 流式处理 |
+| `scan()` | 把 stream 一次性吃完，返回 `list[dict]` | 与结果集行数成正比，**全部驻内存** | 结果 ≤ 几万行 |
+| `scan_iter()` | 返回 generator，逐行 `yield` | O(1)，与结果集大小无关 | 大表 / 不确定多大 / 流式处理 |
+
+不传参数就是整表全列（`SELECT *`）；要条件 / 部分列就接在链上：`t.filter(...).select(...).scan_iter()`。不用自己写 SQL。
 
 **经验值**：
 
 - 结果 < 10k 行 → `scan`，省心。
 - 结果 > 10k 行，或你不知道有多大 → `scan_iter` 包一层 `for` 循环。
 - 处理完每一批就丢弃，**不要把 generator 用 `list(...)` 强转**，那等于退化成 `scan`。
-- **SQL 不能写分号 `;`**：一次只能执行一条语句，不支持多 SQL 拼接，去掉结尾分号即可。
+- 仍可传完整 SQL（`scan(sql)`，只留给链写不出来的场景）；这时 **SQL 不能写分号 `;`**：一次只能执行一条语句，去掉结尾分号即可。
 
 ```python
 # ✅ 正确：内存稳定
-for row in t.scan_iter(sql):
+for row in t.scan_iter():
     process(row)
 
 # ❌ 错误：等于 scan，大表会 OOM
-rows = list(t.scan_iter(sql))
+rows = list(t.scan_iter())
 ```
 
 ### 读取：批量 vs 单行
