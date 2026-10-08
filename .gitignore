@@ -217,7 +217,7 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# tests (local development, not committed)
+# local scratch scripts (one-off e2e / repro / demo runs); the committed tests live in tests/
 test/
 
 # docs
