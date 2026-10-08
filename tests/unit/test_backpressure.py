@@ -1,0 +1,298 @@
+"""backpressure: what is waited out, what is reported, and how the shared gate paces writers.
+
+Local only (test/ is not tracked), same as the rest of this directory.
+"""
+import threading
+import time
+
+import grpc
+import pytest
+
+from blockdb._grpc_client import backpressure
+
+
+class FakeRpcError(grpc.RpcError):
+    def __init__(self, code, details):
+        self._code = code
+        self._details = details
+
+    def code(self):
+        return self._code
+
+    def details(self):
+        return self._details
+
+
+def rate_limited():
+    return FakeRpcError(grpc.StatusCode.FAILED_PRECONDITION, "rate limit exceeded")
+
+
+def queue_full(detail="async queue table memory limit exceeded"):
+    return FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, detail)
+
+
+
+@pytest.fixture(autouse=True)
+def clean_gates():
+    backpressure._reset_gates()
+    yield
+    backpressure._reset_gates()
+
+
+@pytest.fixture
+def fast(monkeypatch):
+    """Same signals, milliseconds instead of seconds, so the waits are testable."""
+    quick = tuple(s._replace(min_wait_s=0.002, max_wait_s=0.01) for s in backpressure._SIGNALS)
+    monkeypatch.setattr(backpressure, "_SIGNALS", quick)
+    return quick
+
+
+# ---------- classification ----------
+
+def test_recognises_each_signal():
+    assert backpressure.classify(rate_limited()).name == "proxy rate limit"
+    assert backpressure.classify(queue_full()).name == "server write queue"
+
+
+@pytest.mark.parametrize("err", [
+    # same code, permanent meaning -- a dead slot must never be retried for minutes
+    FakeRpcError(grpc.StatusCode.FAILED_PRECONDITION, "slot not in ALLOCATED state"),
+    # the account's paid rate window is a usage decision, not this module's business: it stays
+    # visible to the caller instead of being absorbed as pacing
+    FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED,
+                 "throttled for write operation on service blockdb_write"),
+    # the queue's shutdown states are not a backlog: the server is going away, waiting is pointless
+    FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "async queue is draining"),
+    FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "async queue is closed"),
+    # capacity-shaped RESOURCE_EXHAUSTED from a backend, not a rate signal
+    FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "all candidates rejected"),
+    FakeRpcError(grpc.StatusCode.INVALID_ARGUMENT, "row 0 column id: bad HASH"),
+    ValueError("nope"),
+])
+def test_leaves_everything_else_alone(err):
+    assert backpressure.classify(err) is None
+
+
+def test_every_queue_limit_message_counts():
+    for detail in ("async queue capacity limit exceeded",
+                   "async queue memory limit exceeded",
+                   "async queue table capacity limit exceeded",
+                   "async queue table memory limit exceeded"):
+        assert backpressure.classify(queue_full(detail)).name == "server write queue"
+
+
+# ---------- retrying ----------
+
+def test_waits_out_a_full_queue(fast):
+    calls = []
+
+    def fn():
+        calls.append(1)
+        if len(calls) < 4:
+            raise queue_full()
+        return "written"
+
+    assert backpressure.call("UpsertTimeRows", fn, table_id="price.price.eth") == "written"
+    assert len(calls) == 4
+
+
+def test_the_account_rate_window_is_not_absorbed(fast):
+    """It shares a code with the queue signal but is a usage decision: report it, do not pace it."""
+    calls = []
+
+    def fn():
+        calls.append(1)
+        raise FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED,
+                           "throttled for write operation on service blockdb_write")
+
+    with pytest.raises(grpc.RpcError):
+        backpressure.call("UpsertTimeRows", fn, table_id="price.price.eth")
+    assert len(calls) == 1
+    assert not backpressure._gates
+
+
+def test_other_errors_propagate_immediately(fast):
+    calls = []
+
+    def fn():
+        calls.append(1)
+        raise FakeRpcError(grpc.StatusCode.INVALID_ARGUMENT, "row 0 column id: bad HASH")
+
+    with pytest.raises(grpc.RpcError):
+        backpressure.call("UpsertRows", fn, table_id="t.eth")
+    assert len(calls) == 1
+
+
+def test_budget_expiry_reraises_the_original(monkeypatch, fast):
+    monkeypatch.setenv("BLOCKDB_WRITE_QUEUE_WAIT_S", "0.3")
+
+    def fn():
+        raise queue_full()
+
+    start = time.monotonic()
+    with pytest.raises(grpc.RpcError) as got:
+        backpressure.call("UpsertTimeRows", fn, table_id="price.price.eth")
+    assert got.value.code() == grpc.StatusCode.RESOURCE_EXHAUSTED
+    assert "async queue" in got.value.details()
+    assert 0.3 <= time.monotonic() - start < 3.0
+
+
+def test_each_signal_has_its_own_budget(monkeypatch, fast):
+    """A call bounced by the proxy and then by the queue is not charged one shared clock."""
+    monkeypatch.setenv("BLOCKDB_RATE_LIMIT_WAIT_S", "0.05")
+    monkeypatch.setenv("BLOCKDB_WRITE_QUEUE_WAIT_S", "0")  # forever
+    calls = []
+    start = time.monotonic()
+
+    def fn():
+        calls.append(1)
+        if len(calls) == 1:
+            raise rate_limited()
+        if time.monotonic() - start < 0.15:
+            raise queue_full()
+        return "written"
+
+    # The proxy's 0.05s budget is long gone by the time the queue lets go, and on one shared clock
+    # that would end the call. The queue is waited out on its own budget, which here is unlimited.
+    assert backpressure.call("UpsertRows", fn, table_id="t.eth") == "written"
+
+
+def test_zero_budget_means_forever(monkeypatch, fast):
+    monkeypatch.setenv("BLOCKDB_WRITE_QUEUE_WAIT_S", "0")
+    calls = []
+
+    def fn():
+        calls.append(1)
+        if len(calls) < 50:
+            raise queue_full()
+        return "written"
+
+    assert backpressure.call("UpsertTimeRows", fn, table_id="t.eth") == "written"
+
+
+def test_bad_env_falls_back_to_the_default():
+    import os
+    os.environ["BLOCKDB_WRITE_QUEUE_WAIT_S"] = "soon"
+    try:
+        assert (backpressure._wait_budget(backpressure._WRITE_QUEUE_FULL)
+                == backpressure._WRITE_QUEUE_FULL.default_budget_s)
+    finally:
+        del os.environ["BLOCKDB_WRITE_QUEUE_WAIT_S"]
+
+
+def test_the_old_rate_limit_env_still_applies(monkeypatch):
+    monkeypatch.setenv("BLOCKDB_RATE_LIMIT_WAIT_S", "12")
+    assert backpressure._wait_budget(backpressure._PROXY_RATE_LIMIT) == 12.0
+
+
+# ---------- the gate ----------
+
+def test_a_rejection_widens_the_gate_for_that_table_only(monkeypatch, fast):
+    monkeypatch.setenv("BLOCKDB_WRITE_QUEUE_WAIT_S", "0.02")
+
+    def fn():
+        raise queue_full()
+
+    with pytest.raises(grpc.RpcError):
+        backpressure.call("UpsertTimeRows", fn, table_id="price.price.eth")
+
+    assert backpressure._gates[("server write queue", "price.price.eth")] > 0
+    # a different table is not slowed down by this one's backlog
+    assert ("server write queue", "other.table.eth") not in backpressure._gates
+
+
+def test_the_gate_doubles_up_to_its_ceiling(fast):
+    key = ("server write queue", "t.eth")
+    sig = next(s for s in backpressure._SIGNALS if s.name == "server write queue")
+    for _ in range(20):
+        backpressure._widen(sig, "UpsertRows", "t.eth")
+    assert backpressure._gates[key] == sig.max_wait_s
+
+
+def test_success_decays_the_gate_to_nothing(fast):
+    sig = next(s for s in backpressure._SIGNALS if s.name == "server write queue")
+    for _ in range(20):
+        backpressure._widen(sig, "UpsertRows", "t.eth")
+    for _ in range(20):
+        backpressure._relax("UpsertRows", "t.eth")
+    assert ("server write queue", "t.eth") not in backpressure._gates
+
+
+def test_the_gate_is_shared_across_threads(monkeypatch):
+    """One thread hitting the backlog must slow the others down before they even send."""
+    slow = tuple(s._replace(min_wait_s=0.2, max_wait_s=0.2) for s in backpressure._SIGNALS)
+    monkeypatch.setattr(backpressure, "_SIGNALS", slow)
+    monkeypatch.setenv("BLOCKDB_WRITE_QUEUE_WAIT_S", "0.01")  # give up straight away
+
+    def rejected():
+        raise queue_full()
+
+    with pytest.raises(grpc.RpcError):
+        backpressure.call("UpsertTimeRows", rejected, table_id="price.price.eth")
+
+    # A second thread, which has never been rejected itself, now waits before sending.
+    sent_at = []
+
+    def writer():
+        backpressure.call("UpsertTimeRows", lambda: sent_at.append(time.monotonic()),
+                          table_id="price.price.eth")
+
+    start = time.monotonic()
+    threads = [threading.Thread(target=writer) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert len(sent_at) == 4
+    # full jitter over a 0.2s gate: nobody is guaranteed to wait, but they cannot all go at once
+    assert max(sent_at) - start > 0.01
+
+
+def test_reads_are_not_keyed_on_a_table(monkeypatch, fast):
+    """Read RPCs pass no table_id; their gate is the RPC, which is how the proxy limits them."""
+    monkeypatch.setenv("BLOCKDB_RATE_LIMIT_WAIT_S", "0.02")
+
+    def fn():
+        raise rate_limited()
+
+    with pytest.raises(grpc.RpcError):
+        backpressure.call("BatchGetRows", fn)
+    assert ("proxy rate limit", "BatchGetRows") in backpressure._gates
+
+
+def test_a_cleared_gate_ends_the_wait_early(monkeypatch):
+    """A thread already asleep against a 2s gate must not keep sleeping once the backlog lifts."""
+    monkeypatch.setattr(backpressure.random, "uniform", lambda a, b: b)  # no jitter: wait it all
+    backpressure._gates[("server write queue", "t.eth")] = 2.0
+    finished = []
+
+    def waiter():
+        backpressure._wait_out_gate("UpsertRows", "t.eth")
+        finished.append(time.monotonic())
+
+    start = time.monotonic()
+    t = threading.Thread(target=waiter)
+    t.start()
+    time.sleep(0.3)
+    backpressure._reset_gates()          # another thread got a write through
+    t.join(timeout=5)
+
+    assert finished, "the waiter never returned"
+    assert finished[0] - start < 1.0, finished[0] - start
+
+
+def test_a_standing_gate_is_waited_out_in_full(monkeypatch):
+    monkeypatch.setattr(backpressure.random, "uniform", lambda a, b: b)
+    backpressure._gates[("server write queue", "t.eth")] = 0.6
+
+    start = time.monotonic()
+    backpressure._wait_out_gate("UpsertRows", "t.eth")
+    assert time.monotonic() - start >= 0.6
+
+
+def test_an_uncongested_call_pays_nothing(fast):
+    start = time.monotonic()
+    assert backpressure.call("UpsertRows", lambda: "ok", table_id="t.eth") == "ok"
+    assert time.monotonic() - start < 0.05
+    assert not backpressure._gates
