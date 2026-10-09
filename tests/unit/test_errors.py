@@ -54,8 +54,9 @@ def test_request_too_large_names_the_api_and_says_how_to_split(monkeypatch):
     msg = str(err)
     assert msg.startswith("TimeTable.write on price.price.hood failed: the request is 18.0 MB "
                           "(200,000 rows), over the 16.0 MB one call can carry.")
-    assert "at most ~160,000 rows each" in msg
-    assert "batch_write()" in msg
+    assert "For live writes, split rows over several write() calls of at most ~160,000 rows " \
+           "each; they can share the same time_at." in msg
+    assert "For a backfill or bulk load (not live writes), batch_write()" in msg
     assert REQUEST_TOO_LARGE in msg          # the server's own words are kept
     assert msg in repr(err)                  # a notebook printing {e!r} sees all of it
 

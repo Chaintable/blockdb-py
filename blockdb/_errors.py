@@ -73,12 +73,17 @@ def _per_call(count, size: int, limit: int) -> str:
 # What to do when a request is too big, by API. `{per_call}` is filled in when the item count is
 # known. A block write is the exception: each call replaces the whole block, so splitting its rows
 # over several calls would keep only the last part.
+#
+# For the two upserts, splitting comes first: it is what a live writer should do. batch_write()
+# is only offered for a backfill or bulk load -- it is an asynchronous job, so data written through
+# it lands minutes later and its success is not reported back, which a live writer cannot take.
+_BULK = ("For a backfill or bulk load (not live writes), batch_write() uploads through S3 and has "
+         "no such limit.")
 _SPLIT_ADVICE = {
-    "NormalTable.write": "Split rows over several write() calls{per_call}, or use batch_write(), "
-                         "which uploads through S3 and has no such limit.",
-    "TimeTable.write": "Split rows over several write() calls{per_call} -- they can share the same "
-                       "time_at -- or use batch_write(), which uploads through S3 and has no "
-                       "such limit.",
+    "NormalTable.write": "For live writes, split rows over several write() calls{per_call}. "
+                         + _BULK,
+    "TimeTable.write": "For live writes, split rows over several write() calls{per_call}; they can "
+                       "share the same time_at. " + _BULK,
     "EventTable.write": "Each write() replaces the whole block, so one block's rows cannot be "
                         "split over several calls; make the rows smaller (fewer or shorter "
                         "columns).",
@@ -129,8 +134,9 @@ def _explain(api: str, err, count, waited: bool):
     if name == _backpressure._WRITE_QUEUE_FULL.name:
         return ("the server's write queue for this table stayed full until the SDK's wait budget "
                 f"ran out ({signal.budget_env}, default {signal.default_budget_s:.0f}s, 0 = wait "
-                "forever). Nothing was written. Write this table from fewer threads at once, or "
-                "use batch_write(), which does not go through this queue.")
+                "forever). Nothing was written. Write this table from fewer threads at once; "
+                "for a backfill or bulk load (not live writes), batch_write() does not go "
+                "through this queue.")
     if code == grpc.StatusCode.DEADLINE_EXCEEDED:
         timeout = _connection._rpc_timeout()
         limit = f"{timeout:.0f}s" if timeout else "the deadline"
