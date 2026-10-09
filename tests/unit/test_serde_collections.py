@@ -75,5 +75,5 @@ def test_unsupported_type_still_raises():
     class Weird:
         pass
 
-    with pytest.raises(TypeError, match="unsupported Value type: Weird"):
+    with pytest.raises(TypeError, match="Weird values cannot be written; supported types are"):
         py_to_value(Weird())

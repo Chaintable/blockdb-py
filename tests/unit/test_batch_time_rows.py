@@ -165,7 +165,7 @@ def stub(monkeypatch):
 
 def test_batch_upsert_time_rows_flow(stub, monkeypatch):
     uploaded = {}
-    monkeypatch.setattr(batch, "upload", lambda url, payload: uploaded.update(url=url, payload=payload))
+    monkeypatch.setattr(batch, "upload", lambda url, payload, table_id="": uploaded.update(url=url, payload=payload))
 
     job_id = batch.batch_upsert_time_rows("db.t", [
         {"id": "a", "time_at": "2026-08-27T10:00:00Z", "value": 1.5},
@@ -182,14 +182,14 @@ def test_batch_upsert_time_rows_flow(stub, monkeypatch):
 
 def test_bad_row_raises_before_any_rpc(stub, monkeypatch):
     # 校验发生在 init 之前，坏数据不会在服务端留下一个空的 prepared job
-    monkeypatch.setattr(batch, "upload", lambda url, payload: None)
+    monkeypatch.setattr(batch, "upload", lambda url, payload, table_id="": None)
     with pytest.raises(ValueError):
         batch.batch_upsert_time_rows("db.t", [{"id": "a", "value": 1}])
     assert stub.init_req is None
 
 
 def test_other_strategies_still_work(stub, monkeypatch):
-    monkeypatch.setattr(batch, "upload", lambda url, payload: None)
+    monkeypatch.setattr(batch, "upload", lambda url, payload, table_id="": None)
 
     batch.batch_upsert_block_bundle("db.b", 7, [{"id": "x", "block_height": 1}])
     assert stub.init_req.WhichOneof("strategy") == "block_overwrite"

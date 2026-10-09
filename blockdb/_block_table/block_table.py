@@ -86,7 +86,9 @@ class _BlockTable:
 
     @property
     def meta(self):
-        raise NotImplementedError("Phase 8 -- the Meta proto is not finalised yet")
+        raise NotImplementedError(
+            "EventTable / StateTable.meta is not exposed to users; "
+            "use blockdb._grpc_client.blockdb.get_block_table(name) instead.")
 
 
 class EventTable(_BlockTable):

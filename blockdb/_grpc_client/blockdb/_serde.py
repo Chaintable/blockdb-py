@@ -3,6 +3,8 @@
 ResultSet deserialization uses LogicalType to restore the correct Python type per column.
 """
 
+import datetime as _dt
+import decimal as _decimal
 import json as _json
 
 import blockdb._grpc_client as grpc_client  # noqa: F401  # makes sure the pb2 path is injected
@@ -10,6 +12,43 @@ import blockdb._grpc_client as grpc_client  # noqa: F401  # makes sure the pb2 p
 import common_pb2  # noqa: E402
 
 from blockdb._logical_type import resolve_oneof_field, resolve_restorer
+
+
+class UnsupportedValue(TypeError):
+    """A value of a type the wire has no slot for. Still a TypeError, as before; it carries the
+    column so a caller looping over rows can add which row it was."""
+
+    def __init__(self, value, column=None):
+        self.value = value
+        self.column = column
+        t = type(value)
+        name = t.__name__ if t.__module__ == "builtins" else f"{t.__module__}.{t.__name__}"
+        where = f"column {column!r}: " if column is not None else ""
+        super().__init__(f"{where}{name} values cannot be written; {_conversion_hint(value)}")
+
+
+def _conversion_hint(v) -> str:
+    """What to pass instead, for the types people actually hand over."""
+    t = type(v)
+    module = t.__module__.split(".")[0]
+    if isinstance(v, _dt.datetime):
+        return "pass an RFC3339 string instead, such as '2026-10-09T07:00:00Z'"
+    if isinstance(v, _dt.date):
+        return "pass a 'YYYY-MM-DD' string instead (d.isoformat())"
+    if module == "numpy":  # what a pandas column hands out: numpy.int64, numpy.bool_, ...
+        return "convert it to a plain Python value first with v.item() (or int(v) / float(v))"
+    if isinstance(v, _decimal.Decimal):
+        return "convert it with float(v) first"
+    if isinstance(v, (tuple, set, frozenset)):
+        return "pass a list instead"
+    return "supported types are None, bool, int, float, str, bytes, list and dict"
+
+
+def in_row(err: UnsupportedValue, index: int) -> UnsupportedValue:
+    """The same error, saying which row of the batch it came from (0-based)."""
+    out = UnsupportedValue(err.value, err.column)
+    out.args = (f"row {index}, {out.args[0]}",)
+    return out
 
 
 def py_to_value(v):
@@ -40,7 +79,7 @@ def py_to_value(v):
     elif isinstance(v, (list, dict)):
         val.string_value = _json.dumps(v, ensure_ascii=False)
     else:
-        raise TypeError(f"unsupported Value type: {type(v).__name__}")
+        raise UnsupportedValue(v)
     return val
 
 
@@ -160,7 +199,7 @@ def set_row_fields(wr, row) -> None:
         elif isinstance(v, (list, dict)):
             fields[k].string_value = _json.dumps(v, ensure_ascii=False)
         else:
-            raise TypeError(f"unsupported Value type: {type(v).__name__}")
+            raise UnsupportedValue(v, k)
 
 
 def add_writerows(repeated, rows) -> None:
@@ -171,8 +210,12 @@ def add_writerows(repeated, rows) -> None:
     client time. The message is the same (map entries may serialise in another order, which
     carries no meaning).
     """
-    for row in rows:
-        set_row_fields(repeated.add(), row)
+    try:
+        for row in rows:
+            set_row_fields(repeated.add(), row)
+    except UnsupportedValue as e:
+        # The failing row was the last one added; counting it this way keeps the loop as it was.
+        raise in_row(e, len(repeated) - 1) from None
 
 
 def rows_to_writerows(rows: list) -> list:
@@ -180,6 +223,9 @@ def rows_to_writerows(rows: list) -> list:
     out = []
     for row in rows:
         wr = common_pb2.WriteRow()
-        set_row_fields(wr, row)
+        try:
+            set_row_fields(wr, row)
+        except UnsupportedValue as e:
+            raise in_row(e, len(out)) from None
         out.append(wr)
     return out

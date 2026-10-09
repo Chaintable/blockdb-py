@@ -85,7 +85,10 @@ def parse_time(value, field: str = "time_at") -> _dt.datetime:
             return to_naive_utc(_dt.datetime.strptime(s, fmt))
         except ValueError:
             continue
-    raise ValueError(f"unrecognized {field} format: {value!r}")
+    raise ValueError(
+        f"unrecognized {field} format: {value!r}; expected 'YYYY-MM-DD HH:MM[:SS[.ffffff]]' (a 'T' "
+        f"in place of the space works too), optionally ending in 'Z' or an offset such as "
+        f"'+08:00', e.g. '2026-10-09T07:00:00Z'")
 
 
 def to_rfc3339(value, field: str = "time_at") -> str:
