@@ -139,4 +139,6 @@ class NormalTable:
 
     @property
     def meta(self):
-        raise NotImplementedError("Phase 8 -- the Meta proto is not finalised yet")
+        raise NotImplementedError(
+            "NormalTable.meta is not exposed to users; "
+            "use blockdb._grpc_client.blockdb.get_table(name) instead.")

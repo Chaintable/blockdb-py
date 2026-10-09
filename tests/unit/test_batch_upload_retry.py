@@ -93,3 +93,15 @@ def test_stops_retrying_near_the_signature_expiry(monkeypatch, no_sleep):
     finally:
         stop()
     assert len(bodies) == 1
+
+
+def test_final_failure_names_the_table_and_what_to_do(no_sleep):
+    url, bodies, stop = serve([403])
+    try:
+        with pytest.raises(RuntimeError) as info:
+            batch.upload(url, b"x", "demo.records")
+    finally:
+        stop()
+    assert str(info.value).startswith("batch_write() upload for demo.records failed: HTTP 403")
+    assert str(info.value).endswith("nothing was written; calling batch_write() again starts a "
+                                    "new upload")

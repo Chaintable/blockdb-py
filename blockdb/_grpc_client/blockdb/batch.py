@@ -81,6 +81,14 @@ def _varint(n: int) -> bytes:
     return bytes(out)
 
 
+def _too_big(size: int) -> ValueError:
+    gib = 1024 ** 3
+    return ValueError(
+        f"these rows come to {size / gib:.1f} GB once encoded, over the "
+        f"{_MAX_OBJECT_BYTES / gib:.0f} GB one batch_write() can upload; split them over several "
+        f"batch_write() calls")
+
+
 def encode_rows(rows):
     """list[dict] (or any iterable) -> (protodelim bytes as a bytearray, row count).
 
@@ -94,16 +102,16 @@ def encode_rows(rows):
         row_pb.Clear()
         # Fills the map in place; allocating a Value per cell and CopyFrom-ing it in took about
         # 40% of the encode. Same bytes.
-        _serde.set_row_fields(row_pb, row)
+        try:
+            _serde.set_row_fields(row_pb, row)
+        except _serde.UnsupportedValue as e:
+            raise _serde.in_row(e, count) from None
         payload = row_pb.SerializeToString()
         buf += _varint(len(payload))
         buf += payload
         count += 1
     if len(buf) > _MAX_OBJECT_BYTES:
-        raise ValueError(
-            f"the batch write object is {len(buf)} bytes, above the single-upload limit of "
-            f"{_MAX_OBJECT_BYTES} bytes; split rows into several jobs"
-        )
+        raise _too_big(len(buf))
     # The bytearray itself, not bytes(buf): that copy doubled the peak memory of an upload that
     # can run to gigabytes. urllib sends any bytes-like object.
     return buf, count
@@ -229,7 +237,10 @@ def encode_time_rows(rows):
         if id_pb is None or value_pb is None:
             row_pb.Clear()
             for key, value in row.items():
-                row_pb.fields[key].CopyFrom(_serde.py_to_value(value))
+                try:
+                    row_pb.fields[key].CopyFrom(_serde.py_to_value(value))
+                except _serde.UnsupportedValue:
+                    raise _serde.in_row(_serde.UnsupportedValue(value, key), count) from None
             payload = row_pb.SerializeToString()
         else:
             time_at = row["time_at"]
@@ -244,10 +255,7 @@ def encode_time_rows(rows):
         buf += payload
         count += 1
     if len(buf) > _MAX_OBJECT_BYTES:
-        raise ValueError(
-            f"the batch write object is {len(buf)} bytes, above the single-upload limit of "
-            f"{_MAX_OBJECT_BYTES} bytes; split rows into several jobs"
-        )
+        raise _too_big(len(buf))
     return buf, count  # not bytes(buf), see encode_rows
 
 
@@ -259,7 +267,7 @@ class _UploadError(RuntimeError):
         self.retryable = retryable
 
 
-def _put(data_url: str, payload: bytes) -> None:
+def _put(data_url: str, payload: bytes, what: str) -> None:
     req = urllib.request.Request(
         data_url,
         data=payload,
@@ -271,34 +279,38 @@ def _put(data_url: str, payload: bytes) -> None:
             status = resp.status
     except urllib.error.HTTPError as e:  # S3 error bodies are XML; include them, they help
         body = e.read(4096).decode("utf-8", "replace")
-        raise _UploadError(f"batch write upload failed: HTTP {e.code} {body}",
+        raise _UploadError(f"{what} failed: HTTP {e.code} {body}",
                            retryable=e.code >= 500 or e.code in (408, 429)) from e
     except urllib.error.URLError as e:
-        raise _UploadError(f"batch write upload failed: {e.reason}", retryable=True) from e
+        raise _UploadError(f"{what} failed: {e.reason}", retryable=True) from e
     except OSError as e:  # a timeout or reset mid-transfer, raised outside URLError
-        raise _UploadError(f"batch write upload failed: {type(e).__name__}: {e}",
+        raise _UploadError(f"{what} failed: {type(e).__name__}: {e}",
                            retryable=True) from e
     if not 200 <= status < 300:
-        raise _UploadError(f"batch write upload failed: HTTP {status}", retryable=False)
+        raise _UploadError(f"{what} failed: HTTP {status}", retryable=False)
 
 
-def upload(data_url: str, payload: bytes) -> None:
+def upload(data_url: str, payload: bytes, table_id: str = "") -> None:
     """PUT the serialised object to the presigned url, retrying a transient failure.
 
     The presigned url only signs the host, so extra request headers do not affect the signature. A
     failure that outlives the retries raises: the job stays prepared, the server expires it after
     4h, and retrying just means going through init again.
     """
+    what = f"batch_write() upload for {table_id}" if table_id else "batch_write() upload"
     started = time.monotonic()
     delay = _UPLOAD_RETRY_BASE_S
     for attempt in range(1, _UPLOAD_ATTEMPTS + 1):
         try:
-            _put(data_url, payload)
+            _put(data_url, payload, what)
             return
         except _UploadError as e:
             if (not e.retryable or attempt == _UPLOAD_ATTEMPTS
                     or time.monotonic() - started + delay > _UPLOAD_RETRY_WINDOW_S):
-                raise
+                # Nothing was submitted: the job stays prepared and expires on its own, so the
+                # only thing for the caller to do is run the same call again.
+                raise _UploadError(f"{e} -- nothing was written; calling batch_write() again "
+                                   f"starts a new upload", e.retryable) from e
             print(f"[blockdb] {e} -- retrying the upload in {delay:.0f}s "
                   f"(attempt {attempt}/{_UPLOAD_ATTEMPTS})", file=sys.stderr, flush=True)
         time.sleep(random.uniform(delay / 2, delay))
@@ -365,7 +377,7 @@ def batch_upsert_block_bundle(table_id: str, bundle: int, rows) -> str:
     """
     payload, row_count = encode_rows(rows)
     job_id, data_url = init_write_job(table_id, "block_overwrite", bundle=bundle)
-    upload(data_url, payload)
+    upload(data_url, payload, table_id)
     return commit_write_job(table_id, job_id, row_count)
 
 
@@ -379,7 +391,7 @@ def batch_upsert_rows(table_id: str, rows, condition=None) -> str:
     payload, row_count = encode_rows(rows)
     job_id, data_url = init_write_job(
         table_id, "normal_upsert", condition=condition)
-    upload(data_url, payload)
+    upload(data_url, payload, table_id)
     return commit_write_job(table_id, job_id, row_count)
 
 
@@ -405,5 +417,5 @@ def batch_upsert_time_rows(table_id: str, rows) -> str:
     """
     payload, row_count = encode_time_rows(_time_rows(rows))
     job_id, data_url = init_write_job(table_id, "time_upsert")
-    upload(data_url, payload)
+    upload(data_url, payload, table_id)
     return commit_write_job(table_id, job_id, row_count)
