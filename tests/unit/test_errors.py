@@ -1,0 +1,214 @@
+"""_errors: a failed RPC names the API and table, says what to do, and keeps its status."""
+import grpc
+import pytest
+
+from blockdb import EventTable, NormalTable, StateTable, TimeTable
+from blockdb._errors import BlockDBRpcError
+from blockdb._grpc_client import blockdb as client
+from blockdb._grpc_client import backpressure
+
+
+class FakeRpcError(grpc.RpcError):
+    def __init__(self, code, details):
+        self._code = code
+        self._details = details
+
+    def code(self):
+        return self._code
+
+    def details(self):
+        return self._details
+
+
+# The exact texts, as measured: the proxy (Go) refusing a request, and this process's own channel
+# (grpcio 1.84) refusing an answer.
+REQUEST_TOO_LARGE = "grpc: received message larger than max (18874117 vs. 16777216)"
+ANSWER_TOO_LARGE = "Stream removed (CLIENT: Received message larger than max (70000000 vs. 67108864))"
+
+
+def failing(monkeypatch, name, err):
+    def fn(*args, **kwargs):
+        raise err
+    monkeypatch.setattr(client, name, fn)
+
+
+def raised(call):
+    with pytest.raises(BlockDBRpcError) as info:
+        call()
+    return info.value
+
+
+def exhausted(details):
+    return FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, details)
+
+
+# ---------- the case that prompted this ----------
+
+def test_request_too_large_names_the_api_and_says_how_to_split(monkeypatch):
+    original = exhausted(REQUEST_TOO_LARGE)
+    failing(monkeypatch, "upsert_time_rows", original)
+    rows = [{"id": str(i), "value": 1.0} for i in range(200_000)]
+
+    err = raised(lambda: TimeTable("price.price.hood").write(rows, "2026-10-09T07:00:00Z"))
+
+    msg = str(err)
+    assert msg.startswith("TimeTable.write on price.price.hood failed: the request is 18.0 MB "
+                          "(200,000 rows), over the 16.0 MB one call can carry.")
+    assert "at most ~160,000 rows each" in msg
+    assert "batch_write()" in msg
+    assert REQUEST_TOO_LARGE in msg          # the server's own words are kept
+    assert msg in repr(err)                  # a notebook printing {e!r} sees all of it
+
+
+def test_status_is_unchanged_for_callers_that_match_on_it(monkeypatch):
+    original = exhausted(REQUEST_TOO_LARGE)
+    failing(monkeypatch, "upsert_time_rows", original)
+
+    err = raised(lambda: TimeTable("t").write([{"id": "a", "value": 1}], "2026-10-09T07:00:00Z"))
+
+    assert isinstance(err, grpc.RpcError)
+    assert err.code() == grpc.StatusCode.RESOURCE_EXHAUSTED
+    assert err.details() == REQUEST_TOO_LARGE
+    assert err.__cause__ is original
+
+
+def test_rows_from_a_generator_still_explained_without_a_count(monkeypatch):
+    failing(monkeypatch, "upsert_rows", exhausted(REQUEST_TOO_LARGE))
+
+    err = raised(lambda: NormalTable("t").write({"id": i} for i in range(3)))
+
+    assert "the request is 18.0 MB, over the 16.0 MB" in str(err)
+    assert "rows each" not in str(err)
+
+
+@pytest.mark.parametrize("cls", [EventTable, StateTable])
+def test_block_write_too_large_does_not_suggest_splitting(monkeypatch, cls):
+    failing(monkeypatch, "upsert_block", exhausted(REQUEST_TOO_LARGE))
+
+    err = raised(lambda: cls("t").write([{"id": 1}], "0xabc"))
+
+    assert str(err).startswith(f"{cls.__name__}.write on t failed:")
+    assert "cannot be split" in str(err)
+
+
+def test_too_many_ids_says_send_fewer(monkeypatch):
+    failing(monkeypatch, "delete_rows", exhausted(REQUEST_TOO_LARGE))
+
+    err = raised(lambda: NormalTable("t").delete(list(range(1000))))
+
+    assert "(1,000 ids)" in str(err)
+    assert "several delete() calls of at most ~800 ids each" in str(err)
+
+
+def test_answer_too_large_asks_for_less(monkeypatch):
+    failing(monkeypatch, "batch_get_rows", exhausted(ANSWER_TOO_LARGE))
+
+    err = raised(lambda: NormalTable("t").get_many(["a", "b"]))
+
+    assert str(err).startswith("NormalTable.get_many on t failed: the answer is 66.8 MB, over "
+                               "the 64.0 MB this client accepts")
+
+
+# ---------- streaming reads fail while being consumed ----------
+
+def test_scan_iter_is_explained_when_iterated(monkeypatch):
+    calls = []
+
+    def scan_iter(sql):
+        calls.append(sql)
+        yield {"id": 1}
+        raise exhausted(ANSWER_TOO_LARGE)
+    monkeypatch.setattr(client, "scan_iter", scan_iter)
+
+    it = NormalTable("t").scan_iter()
+    assert calls == []                       # still lazy: nothing sent until iterated
+    assert next(it) == {"id": 1}
+    err = raised(lambda: next(it))
+    assert str(err).startswith("NormalTable.scan_iter on t failed: the answer is")
+
+
+def test_nested_public_calls_are_explained_once(monkeypatch):
+    failing(monkeypatch, "scan", FakeRpcError(grpc.StatusCode.NOT_FOUND, "table t not found"))
+
+    err = raised(lambda: NormalTable("t").scan())
+
+    assert str(err) == "NormalTable.scan on t failed: NOT_FOUND: table t not found"
+    assert not isinstance(err.__cause__, BlockDBRpcError)
+
+
+# ---------- the other failures with a known remedy ----------
+
+def test_account_throttle(monkeypatch):
+    failing(monkeypatch, "get_value",
+            exhausted("throttled for read operation on service blockdb"))
+
+    err = raised(lambda: TimeTable("t").get("a"))
+
+    assert "this account has used up its allowance of read calls on blockdb" in str(err)
+
+
+def test_rate_limit_after_waiting_names_the_budget(monkeypatch):
+    failing(monkeypatch, "batch_get_values",
+            FakeRpcError(grpc.StatusCode.FAILED_PRECONDITION, "rate limit exceeded"))
+
+    err = raised(lambda: TimeTable("t").get_many(["a"]))
+
+    assert "100 calls per second" in str(err)
+    assert "BLOCKDB_RATE_LIMIT_WAIT_S" in str(err)
+
+
+def test_rate_limit_without_waiting_does_not_claim_a_wait(monkeypatch):
+    failing(monkeypatch, "filter_rows",
+            FakeRpcError(grpc.StatusCode.FAILED_PRECONDITION, "rate limit exceeded"))
+
+    err = raised(lambda: NormalTable("t").query(limit=10))
+
+    assert str(err).startswith("NormalTable.query on t failed: the proxy allows each API 100")
+    assert "WAIT_S" not in str(err)
+
+
+def test_write_queue_full_after_waiting(monkeypatch):
+    failing(monkeypatch, "upsert_rows", exhausted("async queue table memory limit exceeded"))
+
+    err = raised(lambda: NormalTable("t").write([{"id": 1}]))
+
+    assert "write queue for this table stayed full" in str(err)
+    assert "BLOCKDB_WRITE_QUEUE_WAIT_S" in str(err)
+
+
+def test_deadline(monkeypatch):
+    monkeypatch.setenv("BLOCKDB_RPC_TIMEOUT_S", "30")
+    failing(monkeypatch, "get_consensus_height",
+            FakeRpcError(grpc.StatusCode.DEADLINE_EXCEEDED, "Deadline Exceeded"))
+
+    err = raised(lambda: EventTable("t").get_consensus_height())
+
+    assert str(err).startswith("EventTable.get_consensus_height on t failed: no answer within 30s")
+
+
+def test_backpressure_still_recognises_a_wrapped_error(monkeypatch):
+    failing(monkeypatch, "get_row",
+            FakeRpcError(grpc.StatusCode.FAILED_PRECONDITION, "rate limit exceeded"))
+
+    err = raised(lambda: NormalTable("t").get("a"))
+
+    assert backpressure.classify(err).name == "proxy rate limit"
+
+
+# ---------- left alone ----------
+
+def test_other_errors_only_gain_the_api_name(monkeypatch):
+    failing(monkeypatch, "upsert_rows",
+            FakeRpcError(grpc.StatusCode.PERMISSION_DENIED, "table t is only writable for space x"))
+
+    err = raised(lambda: NormalTable("t").write([{"id": 1}]))
+
+    assert str(err) == ("NormalTable.write on t failed: PERMISSION_DENIED: table t is only "
+                        "writable for space x")
+
+
+def test_non_rpc_errors_pass_through_untouched(monkeypatch):
+    failing(monkeypatch, "upsert_rows", ValueError("bad row"))
+
+    with pytest.raises(ValueError, match="^bad row$"):
+        NormalTable("t").write([{"id": 1}])

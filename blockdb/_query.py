@@ -24,6 +24,7 @@ online read's request has no field for columns, so `query()` warns and returns e
 import sys
 
 from blockdb._column import Column, _Expr, _BinLogical, _sql_ident
+from blockdb._errors import explained, explained_iter
 from blockdb._grpc_client import blockdb as _client
 
 
@@ -71,6 +72,7 @@ class Query:
         query answers something unexpected."""
         return "" if self._condition is None else self._condition.to_sql()
 
+    @explained("NormalTable.query")
     def query(self, offset: int = 0, limit: int = 0, order_by: str = "") -> list:
         """Run it as an online read and return list[dict].
 
@@ -84,10 +86,12 @@ class Query:
                   file=sys.stderr, flush=True)
         return _client.filter_rows(self._table_id, self.where, order_by, limit, offset)
 
+    @explained("NormalTable.scan")
     def scan(self) -> list:
         """Run it as a scan and return every matching row at once."""
         return _client.scan(self._sql())
 
+    @explained_iter("NormalTable.scan_iter")
     def scan_iter(self):
         """Run it as a scan and yield row by row, without holding the whole result."""
         return _client.scan_iter(self._sql())

@@ -10,6 +10,7 @@ Every time_at is only normalised to RFC3339 here, never rounded: bucketing is en
 server's business.
 """
 
+from blockdb._errors import explained
 from blockdb._grpc_client import blockdb as _client
 from blockdb._time_str import to_rfc3339 as _to_rfc3339
 
@@ -24,6 +25,7 @@ class TimeTable:
             return f"TimeTable({self.name!r})"
         return f"TimeTable({self.name!r}, {self.time_at!r})"
 
+    @explained("TimeTable.get")
     def get(self, row_id):
         """This object's state as of the table's instant, or None.
 
@@ -33,10 +35,12 @@ class TimeTable:
         """
         return _client.get_value(self.name, str(row_id), self.time_at or "")
 
+    @explained("TimeTable.get_many", rows_arg=0, waited=True)
     def get_many(self, row_ids):
         """One entry per requested id, in the same order; an id with no row is None."""
         return _client.batch_get_values(self.name, [str(r) for r in row_ids], self.time_at or "")
 
+    @explained("TimeTable.write", rows_arg=0, waited=True)
     def write(self, rows, time_at) -> bool:
         """Write rows ([{id, value}, ...]) at one instant; True once the server has taken it.
 
@@ -47,6 +51,7 @@ class TimeTable:
         _client.upsert_time_rows(self.name, _to_rfc3339(time_at), rows)
         return True
 
+    @explained("TimeTable.batch_write", waited=True)
     def batch_write(self, rows) -> bool:
         """Write points ([{id, time_at, value}, ...]) via S3, each carrying its own instant.
 
