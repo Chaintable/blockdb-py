@@ -5,6 +5,7 @@ grpc_client layer unaware of higher-level semantics.
 """
 
 from blockdb._condition import normalize_condition as _normalize_condition
+from blockdb._errors import explained, explained_iter
 from blockdb._grpc_client import blockdb as _client
 from blockdb._query import Query
 from blockdb._rows import require_uniform_columns as _require_uniform_columns
@@ -23,10 +24,12 @@ class NormalTable:
     def __repr__(self):
         return f"NormalTable({self.name!r})"
 
+    @explained("NormalTable.get")
     def get(self, row_id):
         """The row with this primary key, or None."""
         return _client.get_row(self.name, row_id)
 
+    @explained("NormalTable.get_many", rows_arg=0, waited=True)
     def get_many(self, row_ids):
         """One entry per requested id, in the same order; an id with no row is None.
 
@@ -59,6 +62,7 @@ class NormalTable:
         """
         return Query(self.name).query(offset=offset, limit=limit, order_by=order_by)
 
+    @explained("NormalTable.find")
     def find(self, filters: str = "", order_by: str = "",
              limit: int = 0, offset: int = 0):
         """Online read with a hand-written SQL condition.
@@ -70,6 +74,7 @@ class NormalTable:
         """
         return _client.filter_rows(self.name, filters, order_by, limit, offset)
 
+    @explained("NormalTable.scan")
     def scan(self, sql: str = None) -> list:
         """Buffered scan returning list[dict]. With no argument, the whole table, every column.
 
@@ -82,6 +87,7 @@ class NormalTable:
             return Query(self.name).scan()
         return _client.scan(sql)
 
+    @explained_iter("NormalTable.scan_iter")
     def scan_iter(self, sql: str = None):
         """Streaming scan, a generator yielding row by row. With no argument, the whole table.
 
@@ -91,6 +97,7 @@ class NormalTable:
             return Query(self.name).scan_iter()
         return _client.scan_iter(sql)
 
+    @explained("NormalTable.write", rows_arg=0, waited=True)
     def write(self, rows, condition=None) -> bool:
         """Insert or update rows; True once the server has taken the request.
 
@@ -105,6 +112,7 @@ class NormalTable:
         _client.upsert_rows(self.name, rows, _normalize_condition(condition))
         return True
 
+    @explained("NormalTable.batch_write", waited=True)
     def batch_write(self, rows, condition=None) -> bool:
         """Bulk write: the row data is uploaded via S3 and only metadata travels over gRPC.
 
@@ -123,6 +131,7 @@ class NormalTable:
         _client.batch_upsert_rows(self.name, rows, _normalize_condition(condition))
         return True
 
+    @explained("NormalTable.delete", rows_arg=0)
     def delete(self, row_ids) -> bool:
         """Delete rows by primary key; True once the server has taken the request."""
         _client.delete_rows(self.name, row_ids)

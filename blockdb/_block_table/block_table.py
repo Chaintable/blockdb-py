@@ -18,6 +18,7 @@ a reorg, so reading from it would hand back data that can disappear. The server 
 that number, which is why the SDK does not look it up and pass it back down.
 """
 
+from blockdb._errors import explained
 from blockdb._grpc_client import blockdb as _client
 from blockdb._rows import require_uniform_columns as _require_uniform_columns
 
@@ -34,6 +35,7 @@ class _BlockTable:
             return f"{type(self).__name__}({self.name!r})"
         return f"{type(self).__name__}({self.name!r}, {self.block_id!r})"
 
+    @explained("{cls}.get_block_rows")
     def get_block_rows(self, block):
         """Every row this table wrote for one block.
 
@@ -47,6 +49,7 @@ class _BlockTable:
         """
         return _client.get_block_rows(self.name, block)
 
+    @explained("{cls}.get_consensus_height")
     def get_consensus_height(self) -> int:
         """The table's consensus height: every block from start_height up to it has been processed.
 
@@ -55,6 +58,7 @@ class _BlockTable:
         """
         return _client.get_consensus_height(self.name)
 
+    @explained("{cls}.write", rows_arg=0, waited=True)
     def write(self, rows, block_id: str) -> bool:
         """Write one block's rows; True once the server has taken the request.
 
@@ -64,6 +68,7 @@ class _BlockTable:
         _client.upsert_block(self.name, block_id, rows)
         return True
 
+    @explained("{cls}.batch_write", waited=True)
     def batch_write(self, rows, bundle_id: int) -> bool:
         """Write a whole bundle at once, via S3.
 
@@ -87,10 +92,12 @@ class _BlockTable:
 class EventTable(_BlockTable):
     """A block table whose rows are events: things that happened at a block and stay there."""
 
+    @explained("EventTable.get")
     def get(self, event_id):
         """This event as of the table's block, or None."""
         return _client.get_event(self.name, event_id, self.block_id)
 
+    @explained("EventTable.get_many", rows_arg=0, waited=True)
     def get_many(self, event_ids):
         """One entry per requested id, in the same order; an id with no row is None."""
         return _client.batch_get_events(self.name, event_ids, self.block_id)
@@ -103,10 +110,12 @@ class StateTable(_BlockTable):
     matters far more here than for events.
     """
 
+    @explained("StateTable.get")
     def get(self, state_id):
         """This object's state as of the table's block, or None."""
         return _client.get_state(self.name, state_id, self.block_id)
 
+    @explained("StateTable.get_many", rows_arg=0, waited=True)
     def get_many(self, state_ids):
         """One entry per requested id, in the same order; an id with no row is None."""
         return _client.batch_get_states(self.name, state_ids, self.block_id)
