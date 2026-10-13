@@ -20,6 +20,7 @@ that number, which is why the SDK does not look it up and pass it back down.
 
 from blockdb._errors import explained
 from blockdb._grpc_client import blockdb as _client
+from blockdb._rows import require_block_columns as _require_block_columns
 from blockdb._rows import require_uniform_columns as _require_uniform_columns
 
 
@@ -78,9 +79,10 @@ class _BlockTable:
 
         Unlike write(), this path stamps nothing: one bundle spans a thousand blocks, so there is
         no single block to take the values from and **every row must carry its own `block_id`,
-        `block_height` and `block_timestamp`**. A row missing them fails the job server-side
-        without recording a reason.
+        `block_height` and `block_timestamp`**. A row missing them, or carrying None, is rejected
+        here with a ValueError; the server would fail the job without recording a reason.
         """
+        rows = _require_block_columns(rows)
         _client.batch_upsert_block_bundle(self.name, bundle_id, rows)
         return True
 

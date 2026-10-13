@@ -32,3 +32,29 @@ def require_uniform_columns(rows):
                 "same columns, because the server takes the column list from the first row"
             )
     return rows
+
+
+BLOCK_COLUMNS = ("block_id", "block_height", "block_timestamp")
+
+
+def require_block_columns(rows):
+    """Materialise rows and require every one of them to carry non-null block columns.
+
+    A bundle write stamps nothing: one bundle spans a thousand blocks, so each row has to say
+    which block it belongs to. The server fails a job whose rows lack them without recording a
+    reason, and batch_write() has already returned True by then, so the check belongs here.
+
+    Returns the rows as a list, since a generator could not be inspected and then written.
+    """
+    rows = list(rows)
+    for index, row in enumerate(rows):
+        if not isinstance(row, dict):
+            raise TypeError(f"row {index} must be a dict, got {type(row).__name__}")
+        missing = [column for column in BLOCK_COLUMNS if row.get(column) is None]
+        if missing:
+            raise ValueError(
+                f"row {index} is missing {missing}; a bundle write covers many blocks and fills "
+                f"in nothing, so every row must carry {list(BLOCK_COLUMNS)} (write() is the one "
+                "that fills them in, for a single block)"
+            )
+    return rows

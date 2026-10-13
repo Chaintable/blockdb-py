@@ -497,7 +497,7 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 - `get_consensus_height()`：这张表的共识高度（从 `start_height` 起每块都处理完了的那个高度）。服务端算，答 `0` = 还没共识。
 - `write(rows, block_id)`：按区块**原子**写入。只给区块 id 就够了——高度和时间戳由服务端查出来，并盖到每一行的三个保留列上。
 - `batch_write(rows, bundle_id)`：按 `bundle`（`int64` 高度区间标识）**原子**写入一批行。行数据**不走 gRPC**——SDK 直传 S3（服务端签的 presigned url），再通知服务端异步导入；返回 `True` 只代表 job 提交成功。前提是目标表已有服务端建好的 `<表名>._write` 表。
-- **bundle 路径的行格式要求**：一个 bundle 跨一千个块，没有单一区块可以盖戳，所以每行必须自带 `block_height` + `block_id` + `block_timestamp`（块元信息可从 `chain.block.<链>` 查），`HASH` / `TXID` 这类列必须是合法的 32 位 hex（服务端二进制存储，校验严格）。不满足会让 job 变 `failed`，且 `_write` 表里不记原因。
+- **bundle 路径的行格式要求**：一个 bundle 跨一千个块，没有单一区块可以盖戳，所以每行必须自带 `block_height` + `block_id` + `block_timestamp`（块元信息可从 `chain.block.<链>` 查），`HASH` / `TXID` 这类列必须是合法的 32 位 hex（服务端二进制存储，校验严格）。缺三个区块列（或值为 `None`）时 SDK 直接抛 `ValueError`，不会上传；其余不满足的会让 job 变 `failed`，且 `_write` 表里不记原因。
 - `WorldStateReadyEvent` = `{block_id, block_height, block_timestamp}`，是订阅流吐出来的数据单位——它说的是「到这个块为止，这个订阅描述的世界状态已经就绪」。字段名跟区块表行里的列名一致，所以从事件上取的和从行上读的是同一套拼写。传给读写接口的是 `block_id`（高度和时间戳由服务端从它解析）。
 
 ### 事件订阅 —— "虚拟智能合约"范式
