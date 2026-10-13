@@ -187,7 +187,8 @@ def test_batch_upsert_block_bundle_debug(monkeypatch, fifo_reader):
     monkeypatch.setenv("BLOCKDB_DEBUG", "1")
     from blockdb import EventTable
 
-    rows = [{"x": i} for i in range(3)]
+    rows = [{"x": i, "block_id": "0x" + "ab" * 32, "block_height": 6001 + i,
+             "block_timestamp": "2026-01-01T00:00:00Z"} for i in range(3)]
     ret = EventTable("bt").batch_write(rows, 7)
     payload = _pop_payload(q)
 

@@ -178,8 +178,41 @@ def test_block_batch_write_takes_a_bundle_id(monkeypatch):
     monkeypatch.setattr(block_module._client, "batch_upsert_block_bundle",
                         lambda name, bundle, rows: seen.update(bundle=bundle) or "job-3")
 
-    assert StateTable("db.s").batch_write([{"id": "a"}], 7) is True
+    assert StateTable("db.s").batch_write([dict(_BLOCK_FIELDS, id="a")], 7) is True
     assert seen["bundle"] == 7
+
+
+_BLOCK_FIELDS = {"block_id": "0x" + "ab" * 32, "block_height": 6001,
+                 "block_timestamp": "2026-01-01T00:00:00Z"}
+
+
+@pytest.mark.parametrize("column", ["block_id", "block_height", "block_timestamp"])
+def test_block_batch_write_rejects_a_row_without_a_block_column(monkeypatch, column):
+    calls = []
+    monkeypatch.setattr(block_module._client, "batch_upsert_block_bundle",
+                        lambda *a: calls.append(a) or "job")
+    row = dict(_BLOCK_FIELDS, id="b")
+    del row[column]
+
+    with pytest.raises(ValueError, match=rf"row 1 is missing \['{column}'\]"):
+        StateTable("db.s").batch_write([dict(_BLOCK_FIELDS, id="a"), row], 7)
+    assert calls == []  # rejected before anything is uploaded
+
+
+def test_block_batch_write_rejects_a_null_block_column(monkeypatch):
+    monkeypatch.setattr(block_module._client, "batch_upsert_block_bundle", lambda *a: "job")
+
+    with pytest.raises(ValueError, match="block_height"):
+        EventTable("db.e").batch_write([dict(_BLOCK_FIELDS, id="a", block_height=None)], 7)
+
+
+def test_block_batch_write_accepts_a_generator(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(block_module._client, "batch_upsert_block_bundle",
+                        lambda name, bundle, rows: seen.update(rows=rows) or "job")
+
+    assert EventTable("db.e").batch_write((dict(_BLOCK_FIELDS, id=i) for i in "ab"), 7) is True
+    assert [r["id"] for r in seen["rows"]] == ["a", "b"]
 
 
 def test_time_write_takes_rows_first(monkeypatch):
