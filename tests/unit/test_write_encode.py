@@ -99,3 +99,55 @@ def test_bytearray_upload_arrives_intact():
     finally:
         srv.shutdown()
     assert got == [(str(len(payload)), bytes(payload))]
+
+
+# ---------- ints outside int64 ----------
+
+BIG = 4043982044925209426729  # a WETH reserve in wei: fits UINT256, not int64
+
+
+def test_py_to_value_sends_an_int_outside_int64_as_a_decimal_string():
+    for v in (BIG, (1 << 63), -(1 << 63) - 1, (1 << 256) - 1):
+        val = _serde.py_to_value(v)
+        assert val.WhichOneof("kind") == "string_value"
+        assert val.string_value == str(v)
+
+
+def test_py_to_value_keeps_int64_ints_as_int_value():
+    for v in (0, 2000000, (1 << 63) - 1, -(1 << 63)):
+        val = _serde.py_to_value(v)
+        assert val.WhichOneof("kind") == "int_value"
+        assert val.int_value == v
+
+
+def test_row_writes_put_a_big_int_in_string_value():
+    req = table_pb2.UpsertRowsRequest()
+    _serde.add_writerows(req.rows, [{"id": "p", "reserve_weth": BIG, "n": 5}])
+    fields = req.rows[0].fields
+    assert fields["reserve_weth"].string_value == str(BIG)
+    assert fields["n"].int_value == 5
+
+
+def test_add_writerows_matches_py_to_value_for_big_ints():
+    req = table_pb2.UpsertRowsRequest()
+    _serde.add_writerows(req.rows, [{"v": BIG}])
+    assert req.rows[0].fields["v"] == _serde.py_to_value(BIG)
+
+
+def test_bundle_encode_round_trips_a_big_int_as_string():
+    payload, n = batch.encode_rows([{"id": "p", "reserve_weth": BIG}])
+    assert n == 1
+    row = common_pb2.WriteRow()
+    length, pos = 0, 0
+    shift = 0
+    while True:
+        b = payload[pos]; pos += 1
+        length |= (b & 0x7F) << shift; shift += 7
+        if not b & 0x80:
+            break
+    row.ParseFromString(bytes(payload[pos:pos + length]))
+    assert row.fields["reserve_weth"].string_value == str(BIG)
+
+
+def test_bool_is_still_a_bool():
+    assert _serde.py_to_value(True).WhichOneof("kind") == "bool_value"

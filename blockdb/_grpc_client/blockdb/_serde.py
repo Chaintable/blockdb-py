@@ -44,6 +44,11 @@ def _conversion_hint(v) -> str:
     return "supported types are None, bool, int, float, str, bytes, list and dict"
 
 
+# int_value is an int64. A Python int outside it can only be meant for a UINT256 column, which
+# stores a decimal string anyway, so it goes over as one instead of overflowing protobuf.
+_INT64_MIN, _INT64_MAX = -(1 << 63), (1 << 63) - 1
+
+
 def in_row(err: UnsupportedValue, index: int) -> UnsupportedValue:
     """The same error, saying which row of the batch it came from (0-based)."""
     out = UnsupportedValue(err.value, err.column)
@@ -59,6 +64,9 @@ def py_to_value(v):
     string unchanged); datetime/date are no longer accepted (they fall through to the TypeError at
     the end).
 
+    An int outside int64 goes into string_value as its decimal digits: only a UINT256 column can
+    hold one, and UINT256 is stored as a string.
+
     LIST/DICT/JSON columns are stored as strings as well: a list/dict is json.dumps'ed into a JSON
     string here and put into string_value, symmetric with the json.loads in restore_value on the
     read path (write a list/dict, read a list/dict back).
@@ -69,7 +77,10 @@ def py_to_value(v):
     if isinstance(v, bool):
         val.bool_value = v
     elif isinstance(v, int):
-        val.int_value = v
+        if _INT64_MIN <= v <= _INT64_MAX:
+            val.int_value = v
+        else:
+            val.string_value = str(v)
     elif isinstance(v, float):
         val.double_value = v
     elif isinstance(v, str):
@@ -189,7 +200,10 @@ def set_row_fields(wr, row) -> None:
         elif isinstance(v, bool):
             fields[k].bool_value = v
         elif isinstance(v, int):
-            fields[k].int_value = v
+            if _INT64_MIN <= v <= _INT64_MAX:
+                fields[k].int_value = v
+            else:
+                fields[k].string_value = str(v)
         elif isinstance(v, float):
             fields[k].double_value = v
         elif isinstance(v, str):
