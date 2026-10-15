@@ -187,7 +187,7 @@ def _scalar_value(v):
         return _string_value(v)
     if t is int:
         if not _INT64_MIN <= v <= _INT64_MAX:
-            return None  # protobuf raises for these; let it
+            return None  # py_to_value writes these as decimal strings
         return b"\x10" + _varint(v & 0xFFFFFFFFFFFFFFFF)  # Value.int_value = 2, two's complement
     if t is float:
         return b"\x19" + _struct.pack("<d", v)  # Value.double_value = 3, fixed64
