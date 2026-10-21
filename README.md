@@ -2,7 +2,7 @@
 
 > ChainTable blockDB Python SDK —— **数据层**。
 > 给数据组的快速上手 + 场景指南。
-> 想看完整 API 字典？跳转 [`docs/api_reference.md`](docs/api_reference.md)。
+> 每个公开方法的完整说明见其 docstring（`help(NormalTable.write)`）。
 
 ---
 
@@ -26,15 +26,15 @@ ids = ["evt_001", "evt_002", "evt_003"]
 for rid, r in zip(ids, events.get_many(ids)):
     print(rid, r)
 
-# 4) 想直接得到 pandas DataFrame 做后续清洗？一行话搞定
+# 4) 想直接得到 pandas DataFrame 做后续清洗？去掉没查到的 None 就行
 import pandas as pd
-df = pd.DataFrame(rows)
+df = pd.DataFrame([r for r in events.get_many(ids) if r is not None])
 ```
 
 > 💡 四种表，两层：
 >
 > - **L1**（`NormalTable`）—— 纯行级表，按主键读写。
-> - **L2**（`EventTable` / `StateTable` / `TimeTable`）—— BlockDB 为**链上数据**定制的业务抽象层，常见命名是 `chaintable.event.eth` / `chaintable.trace.eth` / `token.token_transfer.eth` 这种。
+> - **L2**（`EventTable` / `StateTable` / `TimeTable`）—— BlockDB 为**链上数据**定制的业务抽象层，常见命名是 `chain.event.eth` / `chain.trace.eth` / `token.token_transfer.eth` 这种。
 >   区块表按类型分成两个类：`EventTable`（事件，发生即不可变）和 `StateTable`（状态，随高度变化）；建表时定的是哪种就用哪个类，用错服务端会明确报错。
 >
 > 每张 L2 表底下都有一组 L1 行级映射子表，所以 `NormalTable` 类**也能**用来读这些子表（例如 `NormalTable(f"{l2_name}._height")` 看已处理的高度区间）。
@@ -52,25 +52,27 @@ df = pd.DataFrame(rows)
 
 ---
 
-## 🌐 环境与 Endpoint 配置
+## 🌐 连接配置
 
-SDK **默认连生产环境**，零配置即可用。需要连 dev/test 时，设一个环境变量即可：
+所有请求都经 UDS 走 notebook 执行引擎的 proxy：`sdk --UDS--> proxy --TCP--> blockDB`。
+唯一必须的配置是 socket 路径：
 
 ```bash
-export BLOCKDB_ENV=dev        # 只切 blockdb-py
-# 或
-export CHAINTABLE_ENV=dev     # 共享变量：blockx-py / blockdb-py 一起切（本包专属 BLOCKDB_ENV 优先）
+export PROXY_SOCKET_PATH=/tmp/chaintable-proxy.sock
 ```
 
-- 取值不分大小写：`prod` / `production` → 生产（默认）；`dev` / `test` / `testing` / `staging` → dev/test。
-- 不设置即生产；给到无法识别的值会直接报错，不会静默连错环境。
-- 生产各服务 endpoint 已内置为默认值，无需手动配置。
+- 在 notebook / function 运行时里由平台自动注入；本地调试自己起 proxy 再指过去。
+- **没设会直接 `RuntimeError`**，不会静默降级。连哪个环境由 proxy 决定，SDK 这边不选环境。
+- 直连 ELB 已经不支持：老的 `BLOCKDB_ENV` / `CHAINTABLE_ENV` / `BLOCKDB_<KIND>_ENDPOINT` 都不再被读取。
 
-endpoint 解析优先级（高 → 低）：
+其它可选环境变量：
 
-1. 显式参数 `endpoint`
-2. 单服务覆盖 `BLOCKDB_<KIND>_ENDPOINT`（如 `BLOCKDB_TABLE_READ_ENDPOINT`，临时调试用）
-3. `BLOCKDB_ENV` / `CHAINTABLE_ENV` 选定环境的默认 ELB
+| 变量 | 作用 |
+|------|------|
+| `BLOCKDB_RPC_TIMEOUT_S` | 单次请求（非流式）的默认超时，默认 300 秒，`0` = 不设超时 |
+| `BLOCKDB_RATE_LIMIT_WAIT_S` / `BLOCKDB_WRITE_QUEUE_WAIT_S` | 被限流 / 写队列积压时 SDK 最多等多久，见下文「写太快会怎样」 |
+| `BLOCKDB_DEBUG=1` | 调试模式：写入不落库，见下文「Debug 模式」 |
+| `BLOCKDB_CLIENT_MODE=mock` | 离线 mock，不连任何服务 |
 
 ---
 
@@ -149,7 +151,7 @@ if batch:
 ```python
 from blockdb import EventTable, Subscribe
 
-trace = EventTable("chaintable.trace.eth")            # 我要消费的源
+trace = EventTable("chain.trace.eth")                # 我要消费的源
 token = EventTable("token.token_transfer.eth")        # 依赖：token 必须已处理到该高度
 addr  = EventTable("address.addresses.eth")           # 依赖：addr 必须已处理到该高度
 
@@ -176,7 +178,7 @@ sub.close()
 - `Subscribe` 内部有重连机制：**不管是报错断开还是服务端把 stream 正常收尾**（空闲超时 / 重启 / rebalance 都会），都会退避重连并带上最新游标；`listen()` 是长驻的，只有你 `close()` 或关掉生成器才结束。直接 `for event in sub.listen():` 即可，不需要自己写 try/except 重试。
   - 要从别的线程叫停（比如主线程正卡在等事件、想切去补历史），调 `sub.close()`。
   - 重连带的是**游标**（不是 lookback，那个只在第一次连接用）。断流期间的事件由服务端回放补上，但回放窗口同样只有 1 小时，游标更老会被拒，所以重连前会把它夹到 30 分钟以内——**断流超过半小时的那部分块会漏**，要求不漏就得自己按高度补洞。
-- **底下这条流是乱序的、而且会重复**（prod 实测）：回放顺序可能是 352, 354, 353, 355；同一个块同样的 block_id 会隔几十秒再发一次。`listen()` 已经把这两件事吞掉了——每个高度只吐一次。要看原始事件用 `listen_events()`，它给 `(table_id, Block, kind)`，不对齐、不去重。
+- **底下这条流是乱序的、而且会重复**（prod 实测）：回放顺序可能是 352, 354, 353, 355；同一个块同样的 block_id 会隔几十秒再发一次。`listen()` 已经把这两件事吞掉了——每个高度只吐一次。要看原始事件用 `listen_events()`，它给 `(table_id, WorldStateReadyEvent, kind)`，不对齐、不去重。
 - 依赖表如果漏处理了中间块（含空块没提交），"共识高度"会停在 gap 前——这就是 `requires` 想要的语义：**没全 ready 的高度坚决不放行**。所以驱动侧要保证每个块都提交 task（空块提交空 task 推进 watermark）。
 - **`readiness`：什么时候算"这张表有这个高度了"**，默认 `RowsReady`（早读）：服务端在块落库前就会先通知一次"这块的行可以读了"。`listen()` 按**先到的那条**放行，所以比只等落库早——`chain.trace.eth` 上实测早 0.4~1.1 秒（块越大差越多）。要退回只看落库事件，传 `readiness=Committed`：
   ```python
@@ -195,6 +197,7 @@ sub.close()
       rows = trace.get_block_rows(event.block_id)
   ```
   两个坑：**别只听 READABLE**（超大 trace 块不进缓存、只有 COMMITTED，只听 READABLE 会静默漏掉最大的那批块），**别在事件层按区块去重**（COMMITTED 还负责推共识高度，吞掉它会让水位卡死、下游全停）。用 `listen()` 就不用操心这两条。
+- **某张 `tables` 远远落后时，`listen()` 会丢高度**：一个高度要等所有 `tables` 都到齐才吐，凑不齐的先压在内存里。压着的量有上限（约 30 万个，`sub.backlog()["held_max"]`），超了、或者某个高度明显永远凑不齐（等了 5 分钟），就不再等它，记成区间。`sub.backlog()` 看现在压了多少、丢了多少，`sub.take_dropped()` 取走丢掉的高度区间 `[(lo, hi), ...]`，等落后的表追上后自己按高度补。用 `Pipeline.update` 的话这件事它自己处理。
 - **`get_block_rows` 的 `None` 和 `[]` 不是一回事**：`[]` = 这块处理过、确实没产出；`None` = 还没有答案（链上没这块，或这张表还没处理到）。当成一样会把"还没做"读成"做完了是空的"。
 
 ---
@@ -306,7 +309,7 @@ t.batch_write(
 > ⚠️ 几个容易踩的坑：
 > - **`HASH` / `TXID` 这类列必须是合法的 32 位 hex**（服务端二进制存储，校验严格）；也因为存的是二进制，`WHERE id IN ('<hex>')` 这种字符串比较查不出来。
 > - **区块表**（`EventTable` / `StateTable` 的 `batch_write`）每行还要自带 `block_id` + `block_height` + `block_timestamp`：一个 bundle 跨一千个块，没有单一区块可以给服务端盖戳。逐块的 `write(rows, block_id)` 相反，三列都由服务端盖。
-> - **时间表**（`TimeTable.batch_write`）每行**只能**有 `id` / `time_at` / `value` 三个字段；和其它时间表接口一样，行内 `time_at` 原样发出、**SDK 不取整**——桶由服务端按数据年龄决定（3 天内分钟 / 100 天内小时 / 更早天），同桶只留 `time_at` 最大的那个点。回填老数据前先看 [API 手册那一节](docs/api_reference.md)。
+> - **时间表**（`TimeTable.batch_write`）每行**只能**有 `id` / `time_at` / `value` 三个字段；和其它时间表接口一样，行内 `time_at` 原样发出、**SDK 不取整**——桶由服务端按数据年龄决定（3 天内分钟 / 100 天内小时 / 更早天），同桶只留 `time_at` 最大的那个点。回填老数据前先看 `help(TimeTable.batch_write)`。
 > - 时间表单个 job 建议 **100 万点**（服务端是全量进内存的），而且要**按 id 边界拆**——同一个 id 的点别跨 job。
 
 ```python
@@ -379,7 +382,7 @@ rows = [events.get(i) for i in ids]
 
 #### 第二种最值得说：写队列积压
 
-`upsert_rows` / `upsert_block` / `upsert_time_rows` 都是**异步写**：服务端把你这一整个请求先放进内存队列，再由少数几个 worker 慢慢刷进库。队列**按表分配额**，所以这个错误的意思很具体——
+三种表的在线写 `write(...)`（`NormalTable` / `EventTable`·`StateTable` / `TimeTable`）都是**异步写**：服务端把你这一整个请求先放进内存队列，再由少数几个 worker 慢慢刷进库。队列**按表分配额**，所以这个错误的意思很具体——
 
 > **这张表正在被写得比它能刷进库的速度快。** 不是你的数据有问题，也不是你一个人的锅：同一张表所有人的写入共用这份配额。
 
@@ -391,8 +394,8 @@ SDK 的处理方式是**按表整体降速**：任何一个线程撞上积压，
 
 ```python
 # 少发几次、每次多带点行（对 proxy 名额最有效）
-t.upsert_rows(rows)                  # ✅ 一次 500 行
-for r in rows: t.upsert_rows([r])    # ❌ 500 次调用，全在抢名额
+t.write(rows)                  # ✅ 一次 500 行
+for r in rows: t.write([r])    # ❌ 500 次调用，全在抢名额
 
 # 但对「写队列积压」，更大的批不解决问题——队列是按字节算的。
 # 真正有用的是同一张表别开太多线程，或者大批量回填改走 batch_write（走 S3，不进这个队列）。
