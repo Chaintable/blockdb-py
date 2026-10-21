@@ -32,6 +32,9 @@ written to tolerate it:
   durable; measured on `chain.trace.eth` in prod the gap is 0.4-1.1s. Both feed the alignment, so a
   height becomes a candidate at whichever arrives first (`readiness=Committed` gives the committed
   ones only). This does not weaken the join -- see `_align` for why.
+- **One table can be far behind the others** (still backfilling). What waits for it is held in
+  memory up to a cap; past the cap heights are dropped and recorded as ranges rather than held
+  until the process runs out of memory. `backlog()` / `take_dropped()` report them.
 
 `listen_events()` is the unaligned, per-table escape hatch that reports which kind each event is.
 
@@ -130,6 +133,33 @@ class Subscribe:
         self._cursor = None
         self._call = None       # the current underlying gRPC call; close() uses it to stop a blocked recv
         self._stop = threading.Event()   # set = stop reconnecting (and wake up anything waiting in backoff)
+        self._aligner = None    # the current listen()'s alignment state, read by backlog() / take_dropped()
+
+    def backlog(self) -> dict:
+        """What listen() is holding back and what it had to drop -- safe to call from another
+        thread while listen() runs.
+
+        A height is held until every source has it (and every required table is caught up). When
+        one table is far behind the others that would be every block for as long as it takes, so
+        the hold is capped and heights past the cap are **dropped** instead: not emitted, recorded
+        as ranges for the caller to fill by height once the lagging table catches up (see
+        `take_dropped()`; `_align` has the rules). Keys: `held`, `held_max`, `dropped_blocks`,
+        `dropped_at_cap`, `dropped_ranges`, `last_drop_age_s`, `before_window`, `seen` ({table:
+        (lowest, highest) height it delivered}). Before the first listen() everything is zero.
+        """
+        aligner = self._aligner
+        if aligner is None:
+            return {"held": 0, "held_max": 0, "dropped_blocks": 0, "dropped_at_cap": 0,
+                    "dropped_ranges": [],
+                    "last_drop_age_s": None, "before_window": 0,
+                    "seen": {t: None for t in self.tables}}
+        return aligner.backlog()
+
+    def take_dropped(self) -> list:
+        """The height ranges `[(lo, hi), ...]` listen() dropped since the last call (see
+        backlog()), handing them over: each range is returned once."""
+        aligner = self._aligner
+        return aligner.take_dropped() if aligner is not None else []
 
     def close(self):
         """Stop listen(): cancel the current subscription stream so an iteration blocked on events
@@ -175,7 +205,7 @@ class Subscribe:
         has to refresh a consensus height on every committed event even for a height it has
         already emitted.
         """
-        aligner = Aligner(self.tables, self.requires)
+        aligner = self._aligner = Aligner(self.tables, self.requires)
         # Every event goes in, kind and all. The two kinds are not interchangeable and `_align` is
         # where that is decided: a source table takes either (whichever arrives first), a required
         # table acts on the committed one alone. Filtering READABLE out here instead would throw
