@@ -69,10 +69,34 @@ semantics `requires` wants: heights where required tables are not fully ready ar
 driving side must submit a task for **every block** of a required table (an empty task for an empty
 block advances the watermark) to keep coverage contiguous and the consensus height rising.
 
+### What is held, and the cap on it
+A height that is not aligned yet is held: its per-source marks and the event to yield. That is
+cheap while every source is a few seconds apart, and unbounded when one is not -- a source still
+backfilling 500M blocks behind the others (address_used_chain.arb, 2026-10) held every block of
+the others for two weeks until the process ran out of memory, having emitted nothing at all. So:
+
+- **Below the cap nothing changes.** A source that is merely slow is waited for exactly as before.
+  The cap is HELD_MAX marks, i.e. HELD_MAX / (number of sources) heights.
+- **At the cap a new height is not held any more**; it is recorded as dropped instead, merged into
+  height ranges (`take_dropped()`), and its marks are let go. Heights already held keep being
+  completed. The dropped heights are not lost to the caller: they are what a block target's hole
+  repair finds in its `_height` once the lagging source catches up, and what an L1 target fills
+  from the ranges themselves.
+- **A height no source will ever complete is let go without waiting for the cap**: held for
+  HOPELESS_GRACE_S while every source missing at it has already moved past it. If such a source
+  was seen at or below that height, it skipped the height (an event lost on the way, a bundle
+  write that emits none) and the height is recorded as dropped like the above. If it was only
+  ever seen above it, the height lies before that source's part of this subscription (the lagging
+  source's own events, far below where the others started) -- nothing this subscription was ever
+  going to emit, so it is only counted.
+
 ### Not compensated
 Out-of-order events, skipped blocks, and heights already yielded before a rollback.
 """
 
+import bisect
+import threading
+import time
 from collections import deque
 
 from blockdb._grpc_client.blockdb import get_consensus_height
@@ -81,11 +105,22 @@ from blockdb._grpc_client.blockdb.events import KIND_COMMITTED
 
 # How many recently emitted heights an Aligner remembers, so each is handed out once.
 RECENT_HEIGHTS = 10000
+# How many (source, height) marks may be held waiting for alignment. One costs ~800 bytes (the event
+# included, measured on a prod pipeline), so this is ~250MB: hours of blocks on any chain, far beyond
+# a source that is only seconds behind.
+HELD_MAX = 300_000
+# A held height every missing source has moved past is let go after this long (see the module doc).
+HOPELESS_GRACE_S = 5 * 60
+# How often held heights are swept for ones nothing will complete.
+SWEEP_S = 60
+# Dropped ranges kept for the caller; past this the closest two are merged (a little over-coverage
+# only re-processes heights, which is idempotent).
+DROPPED_RANGES_MAX = 1000
 
 class Aligner:
     """Feeds on `(table_id, WorldStateReadyEvent)` and yields the events whose height is aligned."""
 
-    def __init__(self, tables, requires):
+    def __init__(self, tables, requires, *, held_max=HELD_MAX, clock=time.monotonic):
         self._sources = list(tables)
         self._requires = list(requires)
         if not self._sources:
@@ -99,6 +134,53 @@ class Aligner:
         # being initialised to 0.
         self._con_height = {}
         self._yielded = _RecentHeights()
+        self._held_max = held_max
+        self._height_cap = max(1, held_max // len(self._sources))
+        self._clock = clock
+        self._held_since = {}            # held height -> clock time it was first held
+        self._last_sweep = clock()
+        # Read from other threads (backlog / take_dropped) while feed runs on the subscription
+        # thread; guards only what follows, never an rpc.
+        self._stats_lock = threading.Lock()
+        self._seen = {t: None for t in self._sources}   # source -> (lowest, highest) height seen
+        self._dropped = []               # merged dropped ranges not yet taken, ascending [[lo, hi], ...]
+        self._dropped_blocks = 0         # heights ever dropped
+        self._dropped_at_cap = 0         # ... of which because the cap was reached (a source far behind)
+        self._before_window = 0          # heights let go because they predate a source's part of the stream
+        self._last_drop_at = None        # clock time of the latest drop
+
+    # ---- what other threads may read ----
+    def backlog(self) -> dict:
+        """A snapshot of what is held and what was dropped; safe to call from any thread.
+
+        - `held`: (source, height) marks waiting for alignment; `held_max`: the cap on them.
+        - `dropped_blocks`: heights dropped so far (a height dropped again after being taken
+          counts again); `dropped_ranges`: those not yet taken by
+          `take_dropped()`; `last_drop_age_s`: seconds since the latest drop (None: none yet).
+        - `dropped_at_cap`: of `dropped_blocks`, the ones dropped because `held` reached `held_max`
+          -- a source far behind the others -- rather than skipped by a source.
+        - `before_window`: heights let go because they predate another source's part of the
+          stream (nothing to fill; see the module doc).
+        - `seen`: per source, the (lowest, highest) height it delivered, or None.
+        """
+        with self._stats_lock:
+            last = self._last_drop_at
+            return {
+                "held": sum(len(s) for s in self._ready.values()),
+                "held_max": self._held_max,
+                "dropped_blocks": self._dropped_blocks,
+                "dropped_at_cap": self._dropped_at_cap,
+                "dropped_ranges": [tuple(r) for r in self._dropped],
+                "last_drop_age_s": None if last is None else self._clock() - last,
+                "before_window": self._before_window,
+                "seen": dict(self._seen),
+            }
+
+    def take_dropped(self) -> list:
+        """The dropped ranges `[(lo, hi), ...]` recorded since the last call, emptying them."""
+        with self._stats_lock:
+            out, self._dropped = [tuple(r) for r in self._dropped], []
+            return out
 
     def _con_of(self, table_id: str) -> int:
         """A required table's current consensus height; looked up on the spot when no event for it
@@ -145,11 +227,27 @@ class Aligner:
             # held for it, so marking it would leave an entry nothing ever clears -- one per block
             # per source, for the life of the process, and every diff-range scan below walks them.
             h = event.block_height
+            self._note_seen(table_id, h)
+            self._maybe_sweep()      # first, so what nothing will complete makes room under the cap
             if h not in self._yielded:
+                # At the cap a new height is not held, but it is still marked and judged first:
+                # with one source (and no requires holding it back) it aligns on the spot, and
+                # dropping it would only make work for the repair.
+                # The cap is on heights, a share of held_max per source, so the marks stay under
+                # held_max however the sources' events interleave (a held height always takes the
+                # marks of the other sources: that is how it completes).
+                new = h not in self._held_since
+                over = new and len(self._held_since) >= self._height_cap
                 self._ready[table_id].add(h)
                 self._blocks[table_id][h] = event
+                self._held_since.setdefault(h, self._clock())
+                emitted = False
                 for out in self._judge([h]):
+                    emitted = True
                     yield out
+                if over and not emitted:
+                    self._let_go(h)
+                    self._record_dropped(h, at_cap=True)
         if table_id in self._requires and kind == KIND_COMMITTED:
             # A required table acts on the **committed announcement alone**, because that is the
             # only kind that moves a consensus height: READABLE here would spend a
@@ -189,10 +287,54 @@ class Aligner:
                     # on its own, but without this the two per-table structures keep growing with
                     # every block for the life of the process -- which is the same slow leak the
                     # bounded window exists to avoid.
-                    for t in self._sources:
-                        self._ready[t].discard(h)
-                        self._blocks[t].pop(h, None)
+                    self._let_go(h)
                     yield blk
+
+    # ---- the cap and the sweep (see "What is held" in the module doc) ----
+    def _let_go(self, h):
+        for t in self._sources:
+            self._ready[t].discard(h)
+            self._blocks[t].pop(h, None)
+        self._held_since.pop(h, None)
+
+    def _note_seen(self, table_id, h):
+        with self._stats_lock:
+            lo_hi = self._seen[table_id]
+            if lo_hi is None:
+                self._seen[table_id] = (h, h)
+            elif h < lo_hi[0] or h > lo_hi[1]:
+                self._seen[table_id] = (min(h, lo_hi[0]), max(h, lo_hi[1]))
+
+    def _record_dropped(self, h, at_cap=False):
+        with self._stats_lock:
+            self._last_drop_at = self._clock()
+            if _add_height(self._dropped, h):
+                self._dropped_blocks += 1
+                self._dropped_at_cap += at_cap
+            if len(self._dropped) > DROPPED_RANGES_MAX:
+                _merge_closest(self._dropped)
+
+    def _maybe_sweep(self):
+        now = self._clock()
+        if now - self._last_sweep < SWEEP_S:
+            return
+        self._last_sweep = now
+        with self._stats_lock:
+            seen = dict(self._seen)
+        for h, since in list(self._held_since.items()):
+            if now - since < HOPELESS_GRACE_S:
+                continue
+            missing = [t for t in self._sources if h not in self._ready[t]]
+            if not missing:
+                continue          # every source has it: waiting on a required table, which will come
+            if not all(seen[t] is not None and seen[t][1] > h for t in missing):
+                continue          # a missing source has not got this far yet: it may still come
+            self._let_go(h)
+            if any(seen[t][0] <= h for t in missing):
+                self._record_dropped(h)          # skipped by a source that was already streaming
+            else:
+                with self._stats_lock:
+                    self._before_window += 1
 
     def _check_aligned(self, h: int) -> bool:
         if h in self._yielded:
@@ -213,6 +355,33 @@ class Aligner:
             if blk is not None:
                 return blk
         return None
+
+
+def _add_height(ranges, h) -> bool:
+    """Merge height `h` into the ascending, disjoint, non-adjacent `ranges` ([[lo, hi], ...]) in
+    place. False when it was already covered."""
+    i = bisect.bisect_right(ranges, [h, float("inf")])   # ranges[i-1] is the last one starting at or below h
+    if i and ranges[i - 1][1] >= h:
+        return False
+    joins_left = i and ranges[i - 1][1] == h - 1
+    joins_right = i < len(ranges) and ranges[i][0] == h + 1
+    if joins_left and joins_right:
+        ranges[i - 1][1] = ranges[i][1]
+        del ranges[i]
+    elif joins_left:
+        ranges[i - 1][1] = h
+    elif joins_right:
+        ranges[i][0] = h
+    else:
+        ranges.insert(i, [h, h])
+    return True
+
+
+def _merge_closest(ranges):
+    """Merge the two neighbouring ranges with the smallest gap between them (in place)."""
+    i = min(range(len(ranges) - 1), key=lambda k: ranges[k + 1][0] - ranges[k][1])
+    ranges[i][1] = ranges[i + 1][1]
+    del ranges[i + 1]
 
 
 _start_height_cache = {}
