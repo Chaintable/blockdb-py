@@ -30,11 +30,14 @@ the whole job into a bare `failed` with no reason anywhere.
 """
 
 import random
+import re
 import struct as _struct
 import sys
 import time
 import urllib.error
 import urllib.request
+
+import grpc
 
 import blockdb._grpc_client as grpc_client  # noqa: F401  # injects the pb2 path
 
@@ -348,15 +351,47 @@ def init_write_job(table_id: str, strategy: str, bundle=None, condition=None):
     return resp.job_id, resp.data_url
 
 
+# Retrying the commit. It is the last step, after the upload: failing it on one blip (the proxy
+# restarting, a single slow answer) threw the whole upload away -- the job sat prepared until it
+# expired 4h later and the caller had to encode and upload everything again. Committing the same
+# job twice is safe server-side: a job already submitted is re-checked and accepted again.
+_COMMIT_ATTEMPTS = 5                 # 4 retries, sleeping ~1+2+4+8s between them
+_COMMIT_RETRY_BASE_S = 1.0
+_COMMIT_TRANSIENT = frozenset({
+    grpc.StatusCode.UNAVAILABLE,
+    grpc.StatusCode.DEADLINE_EXCEEDED,
+    grpc.StatusCode.ABORTED,
+    grpc.StatusCode.INTERNAL,
+})
+# A retry can find the first attempt did land after all (only its answer was lost) and the import
+# has already picked the job up. The server then refuses with "... in state running" (or succeed /
+# failed): the commit happened, so that is a success. cancelled / expired are not.
+_COMMIT_LANDED = re.compile(r"in state (running|succeed|failed)\b")
+
+
 def commit_write_job(table_id: str, job_id: str, row_count: int) -> str:
     """Tell the server the object has been uploaded. It headObjects the object and moves the job to
-    submitted."""
+    submitted. A transient failure is retried (see _COMMIT_ATTEMPTS)."""
     req = batch_pb2.CommitWriteJobRequest(
         table_id=table_id,
         job_id=job_id,
         file=batch_pb2.FileInfo(row_count=row_count),
     )
-    return _stub().CommitWriteJob(req).job_id
+    delay = _COMMIT_RETRY_BASE_S
+    for attempt in range(1, _COMMIT_ATTEMPTS + 1):
+        try:
+            return _stub().CommitWriteJob(req).job_id
+        except grpc.RpcError as e:
+            if (attempt > 1 and e.code() == grpc.StatusCode.FAILED_PRECONDITION
+                    and _COMMIT_LANDED.search(e.details() or "")):
+                return job_id
+            if e.code() not in _COMMIT_TRANSIENT or attempt == _COMMIT_ATTEMPTS:
+                raise
+            print(f"[blockdb] batch_write() commit for {table_id} failed ({e.code().name}: "
+                  f"{e.details()}) -- the upload is kept, retrying the commit in {delay:.0f}s "
+                  f"(attempt {attempt}/{_COMMIT_ATTEMPTS})", file=sys.stderr, flush=True)
+        time.sleep(random.uniform(delay / 2, delay))
+        delay *= 2
 
 
 def cancel_write_job(table_id: str, job_id: str) -> str:
