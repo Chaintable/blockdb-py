@@ -1,8 +1,7 @@
 """EventTable and StateTable -- blockDB's two block-level table kinds.
 
-They used to be one `BlockTable` carrying both `get_event` and `get_state`, which left it to the
-caller to remember which of the two a given table actually was. They are separate types now, and
-the server rejects a read that picks the wrong one.
+They are separate types so the caller never has to remember which kind a given table is, and the
+server rejects a read that picks the wrong one.
 
 Both bind their block at construction:
 

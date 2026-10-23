@@ -21,7 +21,7 @@ from blockdb import Subscribe, WorldStateReadyEvent
 from blockdb._block_table import _align
 
 
-# ---------------------------------------------------------------- 参数归一化
+# ---------------------------------------------------------------- argument normalisation
 
 def test_a_single_table_does_not_need_a_list():
     s = Subscribe(tables="chain.event.op")
@@ -50,7 +50,7 @@ def test_negative_lookback_is_rejected():
 
 
 def test_a_table_in_both_lists_is_subscribed_once():
-    """双重身份表订阅两次只会拿到每个事件的重复副本。"""
+    """Subscribing a dual-membership table twice would only deliver every event twice."""
     s = Subscribe(tables=["a.op", "b.op"], requires=["b.op", "c.op"])
     assert s._table_ids() == ["a.op", "b.op", "c.op"]
 
@@ -60,11 +60,11 @@ def test_a_non_table_is_reported_at_construction():
         Subscribe(tables="t", requires=[123])
 
 
-# ---------------------------------------------------------------- 对齐规则
+# ---------------------------------------------------------------- alignment rules
 
 @pytest.fixture
 def consensus(monkeypatch):
-    """把共识高度查询换成可控的字典。"""
+    """Replace the consensus-height lookup with a dict the test controls."""
     heights = {}
     monkeypatch.setattr(_align, "_query_consensus_height", lambda t: heights.get(t, 0))
     return heights
@@ -82,14 +82,14 @@ def test_one_source_emits_every_height(consensus):
 
 def test_two_sources_wait_for_both(consensus):
     a = _align.Aligner(["s1", "s2"], [])
-    assert list(a.feed("s1", blk(7))) == []          # 只有一张表就绪
+    assert list(a.feed("s1", blk(7))) == []          # only one table is ready
     assert [b.block_height for b in a.feed("s2", blk(7))] == [7]
 
 
 def test_requires_holds_a_height_back_until_consensus_reaches_it(consensus):
     consensus["dep"] = 5
     a = _align.Aligner(["s"], ["dep"])
-    assert list(a.feed("s", blk(9))) == []            # 9 > 共识 5，压住
+    assert list(a.feed("s", blk(9))) == []            # 9 > consensus 5, held
     consensus["dep"] = 9
     assert [b.block_height for b in a.feed("dep", blk(9))] == [9]
 
@@ -104,7 +104,8 @@ def test_consensus_advancing_releases_every_ready_height_in_the_gap(consensus):
 
 
 def test_a_dual_membership_table_takes_both_branches(consensus):
-    """既是来源又是依赖：只走一条分支的话，要么共识水位永远 0、要么没有候选高度。"""
+    """Both a source and required: taking only one branch leaves the watermark at 0 forever, or
+    produces no candidate heights."""
     consensus["t"] = 4
     a = _align.Aligner(["t"], ["t"])
     assert [b.block_height for b in a.feed("t", blk(4))] == [4]
@@ -120,10 +121,10 @@ def test_undeclared_tables_are_ignored(consensus):
     assert list(a.feed("somewhere.else", blk(1))) == []
 
 
-# ---------------------------------------------------------------- 流的真实形状
+# ---------------------------------------------------------------- what the stream really does
 
 def test_a_repeated_block_is_emitted_only_once(consensus):
-    """prod 实测：同一个块同一个 block_id 会重发好几次（created_at 差几十秒）。"""
+    """The same block, same block_id, can arrive several times (created_at tens of seconds apart)."""
     a = _align.Aligner(["s"], [])
     assert [b.block_height for b in a.feed("s", blk(10))] == [10]
     assert list(a.feed("s", blk(10))) == []
@@ -131,7 +132,7 @@ def test_a_repeated_block_is_emitted_only_once(consensus):
 
 
 def test_out_of_order_heights_are_all_emitted(consensus):
-    """prod 实测回放顺序：352, 354, 353, 355 —— 乱序，但一个都不能丢。"""
+    """A replay can arrive as 352, 354, 353, 355 -- out of order, and none may be lost."""
     a = _align.Aligner(["s"], [])
     got = []
     for h in (352, 354, 353, 355):
@@ -147,10 +148,10 @@ def test_out_of_order_with_two_sources_still_joins(consensus):
     assert got == [1, 2]
 
 
-# ---------------------------------------------------------------- 起点与游标
+# ---------------------------------------------------------------- start and cursor
 
 class _Recorder:
-    """记下每次 subscribe_l2 收到的 start_at / lookback。"""
+    """Record the start_at / lookback each subscribe_l2 call receives."""
 
     def __init__(self, events=()):
         self.calls = []
@@ -163,8 +164,8 @@ class _Recorder:
 
 
 class _WireBlock:
-    """线上的 BlockData 形状（id / height / timestamp）——公开事件类的字段名是
-    block_id / block_height / block_timestamp，两者不能混用。"""
+    """The wire BlockData shape is id / height / timestamp; the public event's fields are
+    block_id / block_height / block_timestamp. The two must not be mixed up."""
 
     def __init__(self, height):
         self.id = f"0x{height:064x}"
@@ -200,17 +201,18 @@ def test_the_first_connect_sends_lookback_and_no_cursor(monkeypatch):
 
 
 def test_after_an_event_the_reconnect_carries_the_cursor_not_lookback(monkeypatch):
-    """回放窗口只在第一次连接用；之后重连必须从游标续，否则每次重连都把整段重发一遍。"""
+    """lookback applies to the first connection only; a reconnect resumes from the cursor, or every
+    reconnect would replay the whole window."""
     import time
 
     import blockdb._block_table.subscribe as m
-    fresh = int(time.time()) - 60        # 游标会被 CURSOR_MAX_AGE_S 夹到窗口内，用个新鲜的
+    fresh = int(time.time()) - 60        # a fresh cursor, since CURSOR_MAX_AGE_S clamps old ones
     rec = _Recorder([_Ev("t", 5, fresh)])
     monkeypatch.setattr(m, "_client", rec)
     sub = Subscribe(tables="t", lookback=42)
 
-    # 这里不能用 close()：close() 是「别再订阅了」，之后 listen 直接返回。重连的形状是消费方
-    # 跳出循环（或流断掉），Subscribe 保持可用。
+    # not close(): that means "stop subscribing", after which listen returns at once. A reconnect
+    # is the consumer leaving the loop (or the stream breaking) with Subscribe still usable.
     gen = sub.listen_events()
     next(gen)
     gen.close()
@@ -229,7 +231,7 @@ def test_close_stops_it_for_good(monkeypatch):
     rec = _Recorder([_Ev("t", 5, 1000)])
     monkeypatch.setattr(m, "_client", rec)
     sub = Subscribe(tables="t")
-    _drain(sub, 1)                       # 内部调了 close()
+    _drain(sub, 1)                       # calls close() internally
     assert list(sub.listen_events()) == []
 
 
@@ -243,7 +245,7 @@ def test_lookback_zero_means_live_only(monkeypatch):
 
 
 def test_listen_aligns_while_listen_events_does_not(monkeypatch, consensus):
-    """listen() 出对齐后的 WorldStateReadyEvent；listen_events() 出原始的按表事件。"""
+    """listen() yields aligned WorldStateReadyEvents; listen_events() the raw per-table events."""
     import blockdb._block_table.subscribe as m
     events = [_Ev("s1", 1, 10), _Ev("s2", 1, 11), _Ev("s1", 2, 12)]
     rec = _Recorder(events)
@@ -255,7 +257,7 @@ def test_listen_aligns_while_listen_events_does_not(monkeypatch, consensus):
         aligned.append(b.block_height)
         sub.close()
         break
-    assert aligned == [1]                       # 高度 2 只有 s1 有，压住
+    assert aligned == [1]                       # only s1 has height 2: held
 
     sub2 = Subscribe(tables=["s1", "s2"])
     raw = _drain(sub2, 3)
@@ -263,8 +265,9 @@ def test_listen_aligns_while_listen_events_does_not(monkeypatch, consensus):
 
 
 def test_a_source_block_announced_twice_is_emitted_once(monkeypatch, consensus):
-    """source 表按先到者为准放行（READABLE 也算），但同一个高度只吐一次。
-    requires 侧只认 COMMITTED —— 那条不对称规则在 test_early_read_aligned.py 里单独钉。"""
+    """A source releases on whichever announcement comes first (READABLE included), and each
+    height is emitted once.
+    The requires side acts on COMMITTED only -- that rule is pinned in test_early_read_aligned.py."""
     import blockdb._block_table.subscribe as m
     rec = _Recorder([_Ev("s", 1, 10, kind=1), _Ev("s", 1, 11, kind=0)])
     monkeypatch.setattr(m, "_client", rec)
@@ -277,7 +280,7 @@ def test_a_source_block_announced_twice_is_emitted_once(monkeypatch, consensus):
     assert got == [1]
 
 
-# ---------------------------------------------------------------- 公开面
+# ---------------------------------------------------------------- public surface
 
 def test_aligned_is_gone():
     import blockdb
@@ -285,10 +288,10 @@ def test_aligned_is_gone():
     assert "Aligned" not in blockdb.__all__
 
 
-# ------------------------------------------------- 被拒绝时：报错 vs 悄悄降级
+# ------------------------------------------------- refused: raise vs quietly degrade
 
 class _Rejecting:
-    """第一次连接就被服务端以 INVALID_ARGUMENT 拒掉。"""
+    """The very first connection is refused by the server with INVALID_ARGUMENT."""
 
     def __init__(self):
         self.calls = []
@@ -296,14 +299,15 @@ class _Rejecting:
     def subscribe_l2(self, tables, start_at=None, on_call=None, lookback=None):
         self.calls.append({"start_at": start_at, "lookback": lookback})
         raise _fake_invalid_argument()
-        yield  # pragma: no cover - 让它是个生成器
+        yield  # pragma: no cover - makes it a generator
 
 
 _REJECTION = "lookback 5000 ... beyond the 1h0m0s subscribe.max_lookback"
 
 
 def _fake_invalid_argument():
-    """真 grpc 错误的 str() 带 details；这里照做，否则测不出报文有没有透出去。"""
+    """A real grpc error's str() carries the details; so does this one, or the test could not tell
+    whether the message gets through."""
     import grpc
 
     class _E(grpc.RpcError):
@@ -320,7 +324,8 @@ def _fake_invalid_argument():
 
 
 def test_a_rejected_lookback_raises_instead_of_silently_going_live_only(monkeypatch):
-    """用户点名要最近 N 块，服务端说给不了——必须让他知道，而不是换成一个别的订阅。"""
+    """The caller asked for the last N blocks and the server cannot serve them: say so, instead of
+    quietly handing back a different subscription."""
     import blockdb._block_table.subscribe as m
     rec = _Rejecting()
     monkeypatch.setattr(m, "_client", rec)
@@ -328,32 +333,32 @@ def test_a_rejected_lookback_raises_instead_of_silently_going_live_only(monkeypa
     with pytest.raises(Exception) as excinfo:
         next(sub.listen_events())
     assert "max_lookback" in str(excinfo.value)
-    assert len(rec.calls) == 1               # 没有偷偷重试
+    assert len(rec.calls) == 1               # no silent retry
 
 
 def test_a_rejected_cursor_does_drop_to_live_only(monkeypatch):
-    """游标是内部的：断线超过一小时后它必然被拒，这时降级成只听新块是对的，
-    中间的洞由回填补。"""
+    """The cursor is internal: after an outage longer than an hour it is refused, and falling back
+    to new blocks only is right; the gap is the hole repair's to fill."""
     import blockdb._block_table.subscribe as m
     rec = _Rejecting()
     monkeypatch.setattr(m, "_client", rec)
     sub = Subscribe(tables="t", lookback=0)
-    sub._cursor = 1_000_000_000              # 装作已经收过事件
+    sub._cursor = 1_000_000_000              # as if events had already arrived
     gen = sub.listen_events()
     t = threading.Thread(target=lambda: [x for x in gen], daemon=True)
     t.start()
     time.sleep(0.3)
     sub.close()
     t.join(timeout=3)
-    assert rec.calls[0]["start_at"] is not None   # 第一次带着游标
-    assert sub._cursor is None                    # 被拒后丢掉游标
+    assert rec.calls[0]["start_at"] is not None   # the first attempt carries the cursor
+    assert sub._cursor is None                    # dropped once refused
 
 
-# ---------------------------------------------------- 长跑不涨（#62 的有界窗口）
+# ---------------------------------------------------- no growth on a long run (bounded window)
 
 def test_the_emitted_height_window_is_bounded(consensus):
-    """订阅是长驻的，记「已产出」的集合无界就是慢性泄漏。#62 在 listen() 上修过一次，
-    对齐把它接手过来——而且对齐这边还多两个按表结构要一起管。"""
+    """A subscription lives as long as the process, so an unbounded "already emitted" set is a
+    slow leak -- and alignment has two per-table structures to keep bounded as well."""
     from blockdb._block_table._align import _RecentHeights
 
     seen = _RecentHeights(keep=3)
@@ -361,15 +366,16 @@ def test_the_emitted_height_window_is_bounded(consensus):
         seen.add(h)
     assert 1 in seen
     seen.add(4)
-    assert 1 not in seen and 4 in seen      # 最老的被挤出去
+    assert 1 not in seen and 4 in seen      # the oldest is evicted
     assert len(seen._seen) == 3
 
 
 def test_a_yielded_height_stops_being_held_per_table(consensus):
-    """高度吐出去之后，按表存的 ready 集合和 block 字典都要放手，否则它们才是真正的泄漏。"""
+    """Once a height is emitted, the per-table ready set and block dict must let it go -- they are
+    where the real leak would be."""
     a = _align.Aligner(["s1", "s2"], [])
     list(a.feed("s1", blk(5)))
-    assert 5 in a._ready["s1"] and 5 in a._blocks["s1"]    # 还没对齐，留着
+    assert 5 in a._ready["s1"] and 5 in a._blocks["s1"]    # not aligned yet, kept
     out = [b.block_height for b in a.feed("s2", blk(5))]
     assert out == [5]
     for t in ("s1", "s2"):
@@ -377,7 +383,7 @@ def test_a_yielded_height_stops_being_held_per_table(consensus):
 
 
 def test_a_repeat_after_pruning_is_still_not_re_emitted(consensus):
-    """剪枝之后同一个高度再来一次，不能因为 ready 被清掉就重新吐一遍。"""
+    """The same height arriving again after pruning must not be emitted a second time."""
     a = _align.Aligner(["s"], [])
     assert [b.block_height for b in a.feed("s", blk(9))] == [9]
     assert list(a.feed("s", blk(9))) == []

@@ -1,4 +1,5 @@
-"""写入编码提速：结果须与旧写法一致；bytearray 上传内容不变。"""
+"""The fast write encoders must produce what the plain protobuf path does; uploading the
+bytearray sends the same bytes."""
 
 import sys
 import threading
@@ -16,7 +17,7 @@ import time_pb2  # noqa: E402
 from blockdb._grpc_client.blockdb import _serde, batch  # noqa: E402
 
 ROWS = [
-    {"a": 1, "b": "x", "c": None, "d": [1, {"k": "中"}], "e": True, "f": 1.5, "g": b"\x00\x01",
+    {"a": 1, "b": "x", "c": None, "d": [1, {"k": "é"}], "e": True, "f": 1.5, "g": b"\x00\x01",
      "h": -5, "i": {"n": 1}, "j": "", "k": 0, "l": False},
     {"z": 2, "a": 3},
     {},
@@ -70,7 +71,7 @@ def test_time_rows_return_bytearray_same_content():
     payload, n = batch.encode_time_rows(rows)
     assert n == 1 and isinstance(payload, bytearray)
     old = _old_encode_rows(rows)
-    assert payload[0] == old[0]  # 单行 <128 字节：首字节就是长度
+    assert payload[0] == old[0]  # one row under 128 bytes: the first byte is its length
     a, b = common_pb2.WriteRow(), common_pb2.WriteRow()
     a.ParseFromString(bytes(payload[1:]))
     b.ParseFromString(old[1:])

@@ -1,12 +1,10 @@
 """Real implementation: blockDB Table RPC wrappers.
 
 Depends on the common / table / block / time pb2 modules. Value wrapping goes through _serde, as
-does ResultSet -> list[dict]. Phase 4 will wire LogicalType into ResultSet deserialisation (for
-now values are restored naively from the Value oneof).
+does ResultSet -> list[dict] (restoring each column by its LogicalType).
 
-The dev environment is deployed "pre-merge", split per service (see connection.py and the blockdb
-dev deployment notes under docs/), so the stubs are still per-layer (TableReadService and friends)
-and the matching channel is picked by kind.
+The stubs are per service (TableReadService and friends); each picks its channel by kind, and
+every kind goes through the same proxy socket (see connection.py).
 """
 
 import blockdb._grpc_client as grpc_client  # noqa: F401  # injects the pb2 path

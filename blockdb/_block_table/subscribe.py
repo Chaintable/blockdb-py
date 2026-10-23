@@ -21,7 +21,7 @@ table against that table's own chain and screens the replay back to it. `lookbac
 Note the server's replay window is one hour whatever the block count says, so a lookback reaching
 further back than that is rejected outright rather than silently shortened.
 
-**What the underlying stream does, measured in prod**, and why the alignment state machine is
+**What the underlying stream does**, and why the alignment state machine is
 written to tolerate it:
 
 - **Heights are not monotonic.** A replay delivers e.g. 352, 354, 353, 355.
@@ -29,7 +29,7 @@ written to tolerate it:
   tens of seconds apart -- upstream re-published it. Each height is still emitted at most once
   because `_align` remembers what it has yielded.
 - **A block is announced twice, by kind.** READABLE as soon as it can be read, COMMITTED once it is
-  durable; measured on `chain.trace.eth` in prod the gap is 0.4-1.1s. Both feed the alignment, so a
+  durable; on `chain.trace.eth` the gap is 0.4-1.1s. Both feed the alignment, so a
   height becomes a candidate at whichever arrives first (`readiness=Committed` gives the committed
   ones only). This does not weaken the join -- see `_align` for why.
 - **One table can be far behind the others** (still backfilling). What waits for it is held in
@@ -41,16 +41,15 @@ written to tolerate it:
 **listen() is long-running and only ends on close() (or when the consumer closes the generator).**
 A broken stream is reconnected: the server ending a stream cleanly (idle timeout, restart, rebalance
 all do) is no different from an error -- both only mean "this connection is gone", not "there are no
-more events". An earlier version treated the former as normal completion and returned, so the whole
-realtime pipeline exited as soon as upstream paused writing, and nobody resubscribed when upstream
-came back.
+more events". Treating the former as completion would end a realtime pipeline the moment upstream
+paused writing, with nobody resubscribing when it came back.
 
-Reconnects carry a `created_at` cursor and the server replays the events from the outage (measured
-in prod: a 5-minute-old cursor delivered the backlog within 0.3s). That cursor is internal -- it
+Reconnects carry a `created_at` cursor and the server replays the events from the outage (a
+5-minute-old cursor delivers the backlog in well under a second). That cursor is internal -- it
 takes over from `lookback` once the first event has arrived. The server's replay window is one hour
 and an older cursor is rejected outright, so before reconnecting the cursor is clamped to
 CURSOR_MAX_AGE_S -- the clamped-away blocks are missed and the caller fills those holes by height
-(see blockx Pipeline.backfill).
+(blockx's Pipeline.update does that for a block table target).
 """
 
 import enum
@@ -298,8 +297,8 @@ class Subscribe:
                         why = f"subscription stream broke ({type(e).__name__}: {e})"
                 if self._stop.is_set():
                     break
-                # Log it: this used to continue silently, so a connection problem looked like a
-                # hang and could not be diagnosed. But do not flood -- at most one line every
+                # Log it: a silent reconnect makes a connection problem look like a hang that cannot
+                # be diagnosed. But do not flood -- at most one line every
                 # RECONNECT_LOG_INTERVAL_S, counting the ones in between.
                 now = time.monotonic()
                 if now - last_log >= RECONNECT_LOG_INTERVAL_S:

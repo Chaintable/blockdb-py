@@ -1,9 +1,8 @@
 """Mock implementation: an in-memory dict covering both L1 and L2 table operations.
 
-One global store per process, for offline development in Phases 2-5.
+One global store per process, for offline development.
 - L1: storage[table_id][row_id_str] = row_dict
-- L2: block_id is used as row_id_str, written into the same dict structure (state / event are
-      split apart in Phase 3)
+- L2: block_id is used as row_id_str, written into the same dict structure
 """
 
 import re

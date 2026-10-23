@@ -1,6 +1,6 @@
-"""所有服务经 UDS 走 proxy 的路由单测.
+"""Every service goes through the proxy over UDS.
 
-只测 connection._proxy_target() 和 _channel 的行为，不建真实连接。
+Only connection._proxy_target() and _channel are exercised; no real connection is made.
 """
 
 import pytest
@@ -29,7 +29,7 @@ def test_no_proxy_env_raises(monkeypatch):
 
 
 def test_channel_functions_have_no_endpoint_param(monkeypatch):
-    """所有 channel 工厂函数不再接受 endpoint 参数（无别的方式绕过 proxy）。"""
+    """No channel helper takes an endpoint argument (there is no way around the proxy)."""
     import inspect
     fns = [
         connection.table_read_channel, connection.table_write_channel,

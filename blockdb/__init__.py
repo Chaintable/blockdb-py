@@ -1,4 +1,4 @@
-"""blockdb — data layer (v1 skeleton, Phase 0).
+"""blockdb — data layer.
 
 The whole public API is imported from the package root (`from blockdb import ...`).
 Implementation modules are all underscore-prefixed (`_table` / `_block_table` / `_time_table` /
