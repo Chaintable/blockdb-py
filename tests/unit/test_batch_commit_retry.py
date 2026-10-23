@@ -1,8 +1,9 @@
-"""batch.commit_write_job 的重试：上传完以后的 commit 遇到一次抖动不再把整次上传作废。
+"""batch.commit_write_job retries, so one blip on the commit no longer throws the upload away.
 
-服务端（blockdb pkg/blockdb/batchwrite/service.go CommitWriteJob）对同一个 job 重复 commit 是安全的：
-已经 submitted 的 job 会重新核对对象后照常返回。重试时如果发现第一次其实已经落地、导入程序已经接手，
-服务端回 FAILED_PRECONDITION "... in state running"，这也算 commit 成功。
+Committing a job twice is safe server-side (blockdb pkg/blockdb/batchwrite/service.go
+CommitWriteJob): an already-submitted job is re-checked and accepted again. If the first attempt
+did land and the import has picked the job up, the retry gets FAILED_PRECONDITION
+"... in state running", which also counts as committed.
 """
 
 import sys
