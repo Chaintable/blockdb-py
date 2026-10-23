@@ -69,8 +69,7 @@ class NormalTable:
 
         `filter()` is the spelling to reach for: it builds the same condition from `C` expressions
         and quotes the values for you. `find` stays for conditions the expression form cannot
-        express yet -- and it is the whole of what the old `filter_rows` did, under the name the
-        rest of the read surface uses.
+        express yet.
         """
         return _client.filter_rows(self.name, filters, order_by, limit, offset)
 

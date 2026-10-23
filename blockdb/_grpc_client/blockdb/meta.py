@@ -106,7 +106,7 @@ def _block_table_to_dict(t) -> dict:
     Both server-side write paths enforce it (a block below start_height, or a bundle lying entirely
     below it, is QueryRejected), and consensus heights count from it. So downstream code computing
     a backfill start or looking for holes must not default to 0 -- most tables are 0, but not all
-    (measured 2026-08-18: `alphacop.st2.eth` = 25723889; the value itself can change too, see below).
+    (and the value can change, see below).
 
     **Mutable while the table is empty**: the server only allows changing start_height on an empty
     table (changing a non-empty one is rejected), so do not cache it as a constant forever; for a

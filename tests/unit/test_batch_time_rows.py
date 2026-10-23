@@ -1,6 +1,5 @@
-"""time 表批量写单测：行校验 + payload 编码 + strategy 选择。全部打桩，不碰网络。
+"""Time-table batch writes: row validation, payload encoding and strategy choice. All stubbed.
 
-跑：cd ~/code/blockdb-py && python -m pytest test/test_batch_time_rows.py -q
 """
 
 import datetime as dt
@@ -17,7 +16,7 @@ import common_pb2  # noqa: E402
 
 
 def _decode(payload: bytes):
-    """protodelim 字节串 -> [dict]，把 WriteRow 还原成 (字段名 -> (oneof 名, 值))。"""
+    """protodelim bytes -> [dict], each WriteRow decoded as {field name: (oneof name, value)}."""
     rows = []
     pos = 0
     while pos < len(payload):
@@ -40,7 +39,7 @@ def _decode(payload: bytes):
     return rows
 
 
-# ---------- _time_rows 校验 ----------
+# ---------- _time_rows validation ----------
 
 def test_accepts_the_three_fixed_columns():
     out = list(batch._time_rows([{"id": "a", "time_at": "2026-08-27T10:00:00Z", "value": 1.5}]))
@@ -63,7 +62,8 @@ def test_null_column_rejected():
 
 
 def test_bool_value_rejected():
-    # bool 在 py_to_value 里会走 bool_value，服务端 toFloat64 不认，会整个 job 失败
+    # py_to_value would send a bool as bool_value, which the server's toFloat64 rejects, failing
+    # the whole job
     with pytest.raises(TypeError, match="bool"):
         list(batch._time_rows([{"id": "a", "time_at": "2026-08-27T10:00:00Z", "value": True}]))
 
@@ -74,7 +74,7 @@ def test_non_numeric_value_rejected():
 
 
 def test_numeric_string_value_kept_as_string():
-    # 服务端 toFloat64 接受数字字符串，原样透传即可
+    # the server's toFloat64 accepts numeric strings, so they pass through as given
     out = list(batch._time_rows([{"id": "a", "time_at": "2026-08-27T10:00:00Z", "value": "1.25"}]))
     assert out[0]["value"] == "1.25"
 
@@ -93,10 +93,11 @@ def test_not_a_dict_rejected():
         list(batch._time_rows([("a", "2026-08-27T10:00:00Z", 1)]))
 
 
-# ---------- time_at 规范化 ----------
+# ---------- time_at normalisation ----------
 
 def test_time_at_is_not_bucket_aligned():
-    # 关键：不能像 upsert_time_rows 那样向上取整到整分钟，否则同桶内的胜者判定会失效
+    # never rounded up to the minute: within one bucket the largest unrounded time_at wins, and
+    # rounding would make that arbitrary
     assert batch._time_at("2026-08-27 10:04:35") == "2026-08-27T10:04:35Z"
 
 
@@ -112,7 +113,8 @@ def test_time_at_converts_to_utc():
 
 
 def test_time_at_keeps_subsecond():
-    # 同一秒内多个点时，亚秒精度是唯一的胜者依据；Go 的 RFC3339 解析接受小数秒
+    # with several points in one second, sub-second precision is the only tie-breaker; Go's RFC3339
+    # parser accepts fractional seconds
     assert batch._time_at("2026-08-27T10:00:00.250000Z") == "2026-08-27T10:00:00.250000Z"
 
 
@@ -121,7 +123,7 @@ def test_time_at_rejects_garbage():
         batch._time_at("not-a-time")
 
 
-# ---------- payload 编码 ----------
+# ---------- payload encoding ----------
 
 def test_encoded_payload_shape():
     payload, count = batch.encode_rows(batch._time_rows([
@@ -135,12 +137,12 @@ def test_encoded_payload_shape():
         "time_at": ("string_value", "2026-08-27T10:00:00Z"),
         "value": ("double_value", 1.5),
     }
-    # time_at 必须是 string_value：服务端只认这一种，别的 kind 直接判 job 失败
+    # time_at must be a string_value: the server accepts nothing else and fails the job otherwise
     assert rows[1]["time_at"][0] == "string_value"
     assert rows[1]["value"] == ("int_value", 2)
 
 
-# ---------- 三步编排 ----------
+# ---------- the three steps ----------
 
 class _FakeStub:
     def __init__(self):
@@ -181,7 +183,7 @@ def test_batch_upsert_time_rows_flow(stub, monkeypatch):
 
 
 def test_bad_row_raises_before_any_rpc(stub, monkeypatch):
-    # 校验发生在 init 之前，坏数据不会在服务端留下一个空的 prepared job
+    # validation runs before init, so bad data never leaves an empty prepared job behind
     monkeypatch.setattr(batch, "upload", lambda url, payload, table_id="": None)
     with pytest.raises(ValueError):
         batch.batch_upsert_time_rows("db.t", [{"id": "a", "value": 1}])
@@ -204,7 +206,7 @@ def test_unknown_strategy_rejected():
         batch.init_write_job("db.t", "nope")
 
 
-# ---------- 分发层：debug / mock ----------
+# ---------- dispatch: debug / mock ----------
 
 def test_debug_mode_logs_instead_of_writing(monkeypatch):
     from blockdb._grpc_client import blockdb as client
@@ -233,7 +235,7 @@ def test_mock_mode_does_not_blow_up(monkeypatch):
     assert table_mock.get_row("db.t", "a@2026-08-27T10:00:00Z")["value"] == 1.5
 
 
-# ---------- TimeTable 门面 ----------
+# ---------- the TimeTable facade ----------
 
 def test_time_table_delegates(monkeypatch):
     from blockdb import TimeTable

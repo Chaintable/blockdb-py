@@ -1,11 +1,11 @@
-"""早读在「订阅即对齐」这套结构下的行为（本分支形状：tables / requires / Aligner）。
+"""Early read under the aligned subscription (tables / requires / Aligner).
 
-钉死两条不对称规则——它们看着像可以简化成一条，但都不能：
-  - source 表：两种事件都收，先到者为准（只等 COMMITTED 会漏掉超大块）
-  - requires 表：只认 COMMITTED（只有它推共识高度）
-以及最容易被误判的一点：source 侧吃 READABLE **不会**让 join 放水。
+Pins two asymmetric rules that look as if they could be one, and cannot:
+  - a source table takes both kinds, whichever comes first (waiting for READABLE would miss the
+    oversized blocks that only ever get COMMITTED)
+  - a requires table acts on COMMITTED only (only it moves the consensus height)
+and the point most easily misjudged: a source acting on READABLE does **not** loosen the join.
 
-跑法：`python3 -m pytest test/test_early_read_aligned.py`。test/ 在 .gitignore 里，不进 git。
 """
 
 import sys
@@ -78,12 +78,13 @@ def test_source_takes_whichever_kind_arrives_first(monkeypatch):
     stub_consensus(monkeypatch, {})
     a = Aligner([TRACE], [])
     assert [b.block_height for b in a.feed(TRACE, blk(100), KIND_READABLE)] == [100]
-    assert [b.block_height for b in a.feed(TRACE, blk(100), KIND_COMMITTED)] == [], "同一高度不能吐两次"
-    assert [b.block_height for b in a.feed(TRACE, blk(101), KIND_COMMITTED)] == [101], "超大块只有 COMMITTED，也要放行"
+    assert [b.block_height for b in a.feed(TRACE, blk(100), KIND_COMMITTED)] == [], "a height is emitted once"
+    assert [b.block_height for b in a.feed(TRACE, blk(101), KIND_COMMITTED)] == [101], "an oversized block has only COMMITTED and still goes through"
 
 
 def test_second_announcement_leaves_nothing_held(monkeypatch):
-    """每块两次通知：已吐出的高度第二次来时不能再记进 _ready/_blocks（否则每块漏一条，永不清）。"""
+    """Every block is announced twice: an emitted height arriving again must not be recorded in
+    _ready / _blocks (that would leak one entry per block, never cleared)."""
     stub_consensus(monkeypatch, {})
     a = Aligner([TRACE], [])
     for h in range(1, 1001):
@@ -94,7 +95,8 @@ def test_second_announcement_leaves_nothing_held(monkeypatch):
 
 
 def test_dual_membership_still_refreshes_watermark_after_emit(monkeypatch):
-    """两栖表：高度已吐过，它的 COMMITTED 仍要刷新共识水位（跳过的只是 source 侧的标记）。"""
+    """A table in both lists: after its height was emitted, its COMMITTED must still refresh the
+    consensus watermark (only the source-side mark is skipped)."""
     con = {TRACE: 100}
     calls = []
     stub_consensus(monkeypatch, con, calls)
@@ -104,7 +106,7 @@ def test_dual_membership_still_refreshes_watermark_after_emit(monkeypatch):
     con[TRACE] = 101
     n = len(calls)
     assert [b.block_height for b in a.feed(TRACE, blk(100), KIND_COMMITTED)] == []
-    assert len(calls) == n + 1, "重复的 COMMITTED 也要查一次共识高度"
+    assert len(calls) == n + 1, "a repeated COMMITTED still reads the consensus height"
     assert a._con_height[TRACE] == 101
     assert a._ready[TRACE] == set() and a._ready[TOKEN] == set()
 
@@ -114,25 +116,25 @@ def test_required_acts_on_committed_only(monkeypatch):
     stub_consensus(monkeypatch, {TOKEN: 100}, calls)
     a = Aligner([TRACE], [TOKEN])
     list(a.feed(TOKEN, blk(100), KIND_READABLE))
-    assert calls == [], "requires 表的 READABLE 不该去查共识高度"
+    assert calls == [], "a requires table's READABLE must not read the consensus height"
     list(a.feed(TOKEN, blk(100), KIND_COMMITTED))
-    assert calls == [TOKEN, TOKEN], "一次懒初始化 + 一次刷新"
+    assert calls == [TOKEN, TOKEN], "one lazy lookup + one refresh"
 
 
 def test_early_source_does_not_relax_the_join(monkeypatch):
-    """核心：source 侧吃 READABLE 不会让 requires 没跟上的高度漏出去。"""
+    """A source acting on READABLE never lets out a height its requires has not reached."""
     con = {TOKEN: 99}
     stub_consensus(monkeypatch, con)
     a = Aligner([TRACE], [TOKEN])
     assert [b.block_height for b in a.feed(TRACE, blk(100), KIND_READABLE)] == [], \
-        "requires 才到 99，100 不能放行"
+        "requires is only at 99, so 100 is held"
     con[TOKEN] = 100
     assert [b.block_height for b in a.feed(TOKEN, blk(100), KIND_COMMITTED)] == [100], \
-        "requires 跟上之后才放行"
+        "released once requires catches up"
 
 
 def test_feed_defaults_to_committed(monkeypatch):
-    """不传 kind 的调用方（老的流 / 测试替身）按 COMMITTED 处理。"""
+    """A caller passing no kind (an old stream, a test double) is read as COMMITTED."""
     calls = []
     stub_consensus(monkeypatch, {TOKEN: 100}, calls)
     a = Aligner([TRACE], [TOKEN])
@@ -147,7 +149,7 @@ def test_early_read_defaults_on():
 
 
 def test_listen_emits_on_the_early_event(monkeypatch):
-    """listen() 要按 READABLE 放行，而不是等到 COMMITTED。"""
+    """listen() releases on READABLE rather than waiting for COMMITTED."""
     stub_consensus(monkeypatch, {})
     fake_stream(monkeypatch, [
         ev(TRACE, 100, KIND_READABLE, 1000),
@@ -163,7 +165,7 @@ def test_listen_emits_each_height_once(monkeypatch):
     fake_stream(monkeypatch, [
         ev(TRACE, 100, KIND_READABLE, 1000),
         ev(TRACE, 100, KIND_COMMITTED, 1001),
-        ev(TRACE, 100, KIND_COMMITTED, 1002),   # 上游重发
+        ev(TRACE, 100, KIND_COMMITTED, 1002),   # upstream re-published it
         ev(TRACE, 101, KIND_COMMITTED, 1003),
     ])
     got = take(Subscribe(tables=TRACE).listen(), 2)
@@ -177,7 +179,7 @@ def test_early_read_off_waits_for_committed(monkeypatch):
         ev(TRACE, 101, KIND_COMMITTED, 1001),
     ])
     got = take(Subscribe(tables=TRACE, readiness=Committed).listen(), 1)
-    assert [b.block_height for b in got] == [101], "关掉早读时 100 的 READABLE 该被丢掉"
+    assert [b.block_height for b in got] == [101], "with early read off, 100's READABLE is dropped"
 
 
 def test_readiness_rejects_non_enum():

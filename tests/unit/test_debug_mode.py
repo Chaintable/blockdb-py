@@ -1,13 +1,14 @@
-"""BLOCKDB_DEBUG 模式单元测试。
+"""BLOCKDB_DEBUG mode.
 
-覆盖：
-- env var / set_debug 双开关读取顺序
-- dispatcher 4 个写函数在 debug 下短路：写一行 JSON 到 FIFO，不落 mock store，返回占位 job_id
-- JSON 行格式：operation / table_id / rows_count / rows_sample（前 10）
-- datetime / bytes 序列化兜底
-- TABLE_WRITE_FIFO_PATH 校验：未设置 / 不存在 / 不是 FIFO 都 RuntimeError
-- 无 reader 时非阻塞、不抛
-- 并发写不穿插
+Covers:
+- the precedence of the env var and set_debug
+- the dispatcher's write functions short-circuit in debug: one JSON line to the FIFO, nothing in
+  the mock store, a placeholder job_id back
+- the JSON line: operation / table_id / rows_count / rows_sample (first 10)
+- the datetime / bytes serialisation fallback
+- TABLE_WRITE_FIFO_PATH validation: unset / missing / not a FIFO all raise RuntimeError
+- no reader: non-blocking and no exception
+- concurrent writes do not interleave
 """
 
 import datetime as _dt
@@ -26,17 +27,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from blockdb._grpc_client import debug as _debug
 from blockdb._grpc_client.blockdb import (
-    __init__ as dispatcher,  # noqa: F401  (确保模块被 import)
+    __init__ as dispatcher,  # noqa: F401  (make sure the module is imported)
     table_mock,
 )
 from blockdb._grpc_client.blockdb import _debug_log
 
 
-# ---------- 公共 fixture ----------
+# ---------- shared fixtures ----------
 
 @pytest.fixture(autouse=True)
 def _reset_debug_state(monkeypatch):
-    """每个测试都从干净状态开始：清环境变量、清运行时覆写、清 mock store、关 FIFO fd。"""
+    """Every test starts clean: env vars, runtime overrides and the mock store reset, FIFO fd closed."""
     monkeypatch.delenv("BLOCKDB_DEBUG", raising=False)
     monkeypatch.delenv("BLOCKDB_CLIENT_MODE", raising=False)
     monkeypatch.delenv("TABLE_WRITE_FIFO_PATH", raising=False)
@@ -51,9 +52,10 @@ def _reset_debug_state(monkeypatch):
 
 @pytest.fixture
 def fifo_reader(tmp_path, monkeypatch):
-    """起一条临时 FIFO + 后台 reader 线程，行级 JSON 推到 queue。yield (path, queue)。
+    """A temporary FIFO plus a reader thread pushing each JSON line onto a queue; yields (path, queue).
 
-    读端用 O_RDONLY | O_NONBLOCK 抢先打开，避免 SDK 端 O_NONBLOCK 写 open 撞 ENXIO。
+    The read end is opened first with O_RDONLY | O_NONBLOCK, so the SDK's non-blocking write open
+    does not hit ENXIO.
     """
     path = tmp_path / "test.fifo"
     os.mkfifo(str(path))
@@ -96,7 +98,7 @@ def _pop_payload(q: "queue.Queue[str]", timeout: float = 2.0) -> dict:
     return json.loads(q.get(timeout=timeout))
 
 
-# ---------- is_debug() 读取顺序 ----------
+# ---------- is_debug() precedence ----------
 
 def test_is_debug_default_off():
     assert _debug.is_debug() is False
@@ -122,12 +124,12 @@ def test_set_debug_overrides_env(monkeypatch):
     assert _debug.is_debug() is True
 
 
-# ---------- dispatcher 短路 + JSON 行格式 ----------
+# ---------- dispatcher short-circuit + JSON line format ----------
 
 def test_upsert_rows_debug_writes_fifo_and_skips_store(monkeypatch, fifo_reader):
     _path, q = fifo_reader
     monkeypatch.setenv("BLOCKDB_DEBUG", "1")
-    monkeypatch.setenv("BLOCKDB_CLIENT_MODE", "mock")  # debug 应优先于 mock
+    monkeypatch.setenv("BLOCKDB_CLIENT_MODE", "mock")  # debug takes precedence over mock
     from blockdb import NormalTable
 
     ret = NormalTable("chaintable.event.eth").write(
@@ -141,7 +143,7 @@ def test_upsert_rows_debug_writes_fifo_and_skips_store(monkeypatch, fifo_reader)
     assert payload["rows_count"] == 15
     assert len(payload["rows_sample"]) == 10
     assert payload["rows_sample"][0] == {"id": 0, "v": "r0"}
-    # mock store 未被写
+    # nothing reached the mock store
     assert table_mock._store == {}
 
 
@@ -173,7 +175,7 @@ def test_upsert_block_debug(monkeypatch, fifo_reader):
     payload = _pop_payload(q)
 
     assert ret is True
-    # spec：当前 dispatcher 调用没把 block 元信息传到 _debug_log，rows_sample 即 rows
+    # the dispatcher passes no block metadata to _debug_log, so rows_sample is just the rows
     assert payload == {
         "operation": "upsert_block",
         "table_id": "bt",
@@ -218,10 +220,10 @@ def test_upsert_time_rows_debug(monkeypatch, fifo_reader):
     }
 
 
-# ---------- 默认 / mock 路径不回归 ----------
+# ---------- the default / mock path is unaffected ----------
 
 def test_default_mock_path_still_writes(monkeypatch):
-    """无 BLOCKDB_DEBUG 时 mock 模式正常落 store——确认 debug 短路没误伤。"""
+    """Without BLOCKDB_DEBUG, mock mode still writes to its store."""
     monkeypatch.setenv("BLOCKDB_CLIENT_MODE", "mock")
     from blockdb import NormalTable
 
@@ -230,10 +232,10 @@ def test_default_mock_path_still_writes(monkeypatch):
     assert t.get(1) == {"id": 1, "v": "a"}
 
 
-# ---------- 日志格式 / 序列化兜底 ----------
+# ---------- log format / serialisation fallback ----------
 
 def test_log_format_handles_datetime_and_bytes(fifo_reader):
-    """datetime 转 RFC3339 字符串（naive 当 UTC，'+00:00' 写成 'Z'）、bytes 转 0xhex。"""
+    """A datetime becomes an RFC3339 string (naive read as UTC, '+00:00' written 'Z'), bytes 0x-hex."""
     _path, q = fifo_reader
     _debug_log.log_upsert_rows("t", [
         {"ts": _dt.datetime(2026, 5, 12, 0, 0, 0), "blob": b"\xde\xad"},
@@ -245,10 +247,10 @@ def test_log_format_handles_datetime_and_bytes(fifo_reader):
 
 
 def test_log_format_keeps_aware_datetime_offset(fifo_reader):
-    """带时区的 datetime 保留原偏移（仍是合法 RFC3339），只有 naive 才补 'Z'。
+    """An aware datetime keeps its offset (still valid RFC3339); only a naive one gets 'Z'.
 
-    注意这和 _time_str.to_naive_utc 的口径不同：那边会先归到 UTC。这里只是「这次写入会写什么」
-    的预览，不参与真正的序列化（py_to_value 现在根本不收 datetime），所以不强求归一。
+    Unlike _time_str, nothing is folded to UTC here: this is only a preview of what the write would
+    send, not the real serialisation (py_to_value does not take datetimes at all).
     """
     _path, q = fifo_reader
     tz = _dt.timezone(_dt.timedelta(hours=8))
@@ -281,7 +283,7 @@ def test_rows_sample_caps_at_10(fifo_reader):
     assert payload["rows_sample"][-1] == {"i": 9}
 
 
-# ---------- TABLE_WRITE_FIFO_PATH 校验 ----------
+# ---------- TABLE_WRITE_FIFO_PATH validation ----------
 
 def test_raise_when_fifo_path_unset(monkeypatch):
     monkeypatch.delenv("TABLE_WRITE_FIFO_PATH", raising=False)
@@ -304,15 +306,15 @@ def test_raise_when_path_is_regular_file(monkeypatch, tmp_path):
         _debug_log.log_upsert_rows("t", [{"id": 1}])
 
 
-# ---------- 无 reader：非阻塞 + 安静跳过 ----------
+# ---------- no reader: non-blocking, skipped quietly ----------
 
 def test_no_reader_drops_silently(monkeypatch, tmp_path):
-    """FIFO 存在但没人读，写应立即返回不抛。"""
+    """The FIFO exists but nobody reads it: the write returns at once without raising."""
     p = tmp_path / "no_reader.fifo"
     os.mkfifo(str(p))
     monkeypatch.setenv("TABLE_WRITE_FIFO_PATH", str(p))
 
-    # 用一个粗略 timeout 保护：真 hang 的话 join 不会回来
+    # a rough timeout as a guard: a real hang would never let join return
     result = {}
 
     def call():
@@ -321,14 +323,14 @@ def test_no_reader_drops_silently(monkeypatch, tmp_path):
     t = threading.Thread(target=call)
     t.start()
     t.join(timeout=1.5)
-    assert not t.is_alive(), "log_upsert_rows hang 了（无 reader 时应非阻塞）"
+    assert not t.is_alive(), "log_upsert_rows hung (it must not block without a reader)"
     assert result["ret"] == "debug-job"
 
 
-# ---------- 并发：行不穿插 ----------
+# ---------- concurrency: lines do not interleave ----------
 
 def test_concurrent_writes_no_interleaving(fifo_reader):
-    """本进程多线程写 FIFO，每行 JSON 都能完整 decode。"""
+    """Several threads writing the FIFO: every JSON line still decodes whole."""
     _path, q = fifo_reader
 
     def writer(i):

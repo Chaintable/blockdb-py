@@ -1,6 +1,7 @@
-"""默认 deadline：只管 unary、流不管、显式 timeout 优先、factory channel 不动、背压重试照常。
+"""The default deadline: unary calls only, never streams; an explicit timeout wins; factory
+channels are left alone; backpressure retries still work.
 
-起一个真实 grpc server（UDS），走 connection._channel 的真实建连路径。
+Runs a real grpc server over UDS through connection._channel's real connect path.
 """
 
 import os
@@ -35,7 +36,7 @@ class _Read(table_pb2_grpc.TableReadServiceServicer):
 
 class _Scan(table_pb2_grpc.TableScanServiceServicer):
     def Scan(self, request, context):
-        for _ in range(3):   # 共 ~1.5s，超过测试里 1s 的默认 deadline
+        for _ in range(3):   # ~1.5s in total, past the 1s default deadline set here
             time.sleep(SLOW_S / 3)
             yield table_pb2.ScanResponse()
 
@@ -63,7 +64,7 @@ def server(monkeypatch):
     srv.add_insecure_port(f"unix:{sock}")
     srv.start()
     monkeypatch.setenv(connection._PROXY_ENV, sock)
-    connection.set_channel_factory(None)   # 清缓存
+    connection.set_channel_factory(None)   # clears the caches
     backpressure._reset_gates()
     yield write
     connection.set_channel_factory(None)

@@ -1,20 +1,17 @@
-"""早读（READABLE 事件）在**原始流**上的行为 —— `listen_events()` 与重连游标。
+"""Early read (READABLE events) on the **raw stream** -- `listen_events()` and the reconnect cursor.
 
-三期把对齐折进了 `Subscribe`，所以本文件原来那几条关于 `listen()` 的用例已经换了归属：
+The aligned `listen()` behaviour is tested elsewhere:
 
-  - 「一个块只产出一次」「先到者为准」「requires 只认 COMMITTED」
-      -> test_early_read_aligned.py（对齐后的 `listen()`）
-  - 「两张表同高度各算各的」
-      -> 语义变了：`tables` 里列两张表现在是**与**（两张都写了该高度才放行），
-         不再是各表分别产出一次。见 test_phase3_subscribe.py 的 two_sources 用例。
-  - 「_RecentBlocks 窗口有界」
-      -> 有界这件事搬到了对齐层（`_align._RecentHeights`），因为那里还多两个会无限长的
-         按表结构；见 test_phase3_subscribe.py。
+  - "each block once", "whichever comes first", "requires acts on COMMITTED only"
+          -> test_early_read_aligned.py
+  - two tables in `tables` are an AND (a height is released once both have it)
+          -> test_phase3_subscribe.py (two_sources)
+  - the bounded window of emitted heights
+          -> test_phase3_subscribe.py (`_align._RecentHeights`)
 
-留在这里的是**跟对齐无关、只关乎原始流**的四条：两种 kind 的产出、`readiness=Committed`、
-未知 kind、以及游标只跟 COMMITTED 走。
+What stays here is about the raw stream only: both kinds are yielded, `readiness=Committed`,
+unknown kinds, and the cursor following COMMITTED alone.
 
-跑法：`python3 -m pytest test/test_early_read.py`。test/ 在 .gitignore 里，不进 git。
 """
 
 import sys
@@ -42,7 +39,8 @@ def ev(table_id, height, kind, created_at):
 
 
 def fake_stream(monkeypatch, events, record_starts=None):
-    """把 subscribe_l2 换成放一遍 events 就结束的桩；每次连接的 start 记进 record_starts。"""
+    """Replace subscribe_l2 with a stub that plays `events` once and ends; each connection's start
+    is recorded in record_starts."""
 
     def _subscribe_l2(tables, start_at=None, on_call=None, lookback=None):
         if record_starts is not None:
@@ -60,7 +58,7 @@ class _FakeCall:
 
 
 def drain(sub, items):
-    """取 items 个产出就停，免得重连循环一直转。"""
+    """Stop after `items` results, so the reconnect loop does not spin forever."""
     out = []
     gen = sub.listen_events()
     for item in gen:
@@ -72,7 +70,7 @@ def drain(sub, items):
 
 
 def test_both_kinds_by_default(monkeypatch):
-    """早读默认开着：两种事件都产出，READABLE 先到。"""
+    """Early read is on by default: both kinds are yielded, READABLE first."""
     fake_stream(monkeypatch, [
         ev(TRACE, 100, KIND_READABLE, 1000),
         ev(TRACE, 100, KIND_COMMITTED, 1001),
@@ -99,9 +97,10 @@ def test_early_read_off_yields_committed_only(monkeypatch):
 
 
 def test_unknown_kind_is_dropped(monkeypatch):
-    """未来的新类型意味着我们没实现的语义，猜它是区块事件会让活干两遍。"""
+    """A future kind means semantics not implemented here; guessing it is a block event would do the
+    work twice."""
     fake_stream(monkeypatch, [
-        ev(TRACE, 100, 7, 1000),       # 未来的新类型
+        ev(TRACE, 100, 7, 1000),       # a future kind
         ev(TRACE, 101, KIND_COMMITTED, 1001),
     ])
     got = drain(Subscribe(tables=[TRACE], readiness=RowsReady), 1)
@@ -109,14 +108,14 @@ def test_unknown_kind_is_dropped(monkeypatch):
 
 
 def test_cursor_only_follows_committed(monkeypatch):
-    """READABLE 不推游标：断线重连要从上一个 COMMITTED 之后接着走。"""
+    """READABLE does not move the cursor: a reconnect resumes after the last COMMITTED."""
     starts = []
     fake_stream(monkeypatch, [
         ev(TRACE, 100, KIND_COMMITTED, 1000),
-        ev(TRACE, 101, KIND_READABLE, 1001),   # 101 的 COMMITTED 还没来，流就断了
+        ev(TRACE, 101, KIND_READABLE, 1001),   # the stream breaks before 101's COMMITTED
     ], record_starts=starts)
     monkeypatch.setattr(subscribe_module, "RECONNECT_MIN_S", 0)
     monkeypatch.setattr(subscribe_module, "_fresh_enough", lambda s: s)
-    drain(Subscribe(tables=[TRACE], readiness=RowsReady), 3)   # 跑到第二次连接为止
+    drain(Subscribe(tables=[TRACE], readiness=RowsReady), 3)   # up to the second connection
     assert starts[0] is None
-    assert starts[1] == 1000, "游标应停在 100 的 COMMITTED，而不是 101 的 READABLE"
+    assert starts[1] == 1000, "the cursor stays at 100's COMMITTED, not 101's READABLE"

@@ -20,10 +20,10 @@ from blockdb.operator import filter, dedup
 from blockdb._query import Query
 
 
-# ---------------------------------------------------------------- 文档里的写法
+# ---------------------------------------------------------------- the documented spellings
 
 def test_every_expression_in_the_doc_builds():
-    """六期文档「字段与操作表达」那一节，逐行。"""
+    """The column-expression spellings from the docs, line by line."""
     assert filter((C.category == "Transfer") & (C.amount > 100)).to_dict()
     assert filter(C.category == "Transfer").filter(C.amount > 100).to_dict()
     assert filter((C.category == "Transfer") | (C.category == "Deposit")).to_dict()
@@ -47,16 +47,16 @@ def test_C_attribute_and_item_name_the_same_column():
 
 
 def test_C_does_not_answer_dunder_lookups():
-    """否则 copy / pickle / repr 探测 dunder 时会拿到一个 Column，行为会很怪。"""
+    """Otherwise copy / pickle / repr probing a dunder would get a Column back and behave oddly."""
     with pytest.raises(AttributeError):
         C.__deepcopy__
 
 
-# ---------------------------------------------------------------- 连续 filter 折叠
+# ---------------------------------------------------------------- consecutive filters fold
 
 def test_cascaded_filter_folds_into_one_and():
-    """文档写了 filter(A).filter(B)。旧实现直接 raise，理由是会产生两个 filter 算子挡住
-    谓词下推——折叠成 And 之后这个理由就不成立了，而且跟 filter(A & B) 完全等价。"""
+    """filter(A).filter(B) folds into one And, identical to filter(A & B): one filter relation, so
+    nothing stands in the way of predicate pushdown."""
     chained = filter(C.category == "Transfer").filter(C.amount > 100).to_dict()
     combined = filter((C.category == "Transfer") & (C.amount > 100)).to_dict()
     assert chained == combined
@@ -66,31 +66,31 @@ def test_cascaded_filter_folds_into_one_and():
 
 
 def test_filter_after_dedup_stays_a_separate_step():
-    """折叠只发生在相邻的 filter 之间；dedup 隔开的两个 filter 各自独立，顺序也保持。"""
+    """Only adjacent filters fold; two filters separated by a dedup stay apart, in order."""
     rel = filter(C.a > 1).dedup("tx_id").filter(C.b > 2).to_dict()["relations"]
     kinds = [k for r in rel for k in r]
     assert kinds == ["read", "filter", "deduplicate", "filter"]
 
 
-# ---------------------------------------------------------------- 链式不改自身
+# ---------------------------------------------------------------- chaining never mutates
 
 def test_chaining_never_mutates_the_receiver():
-    """复用一个基础 op 分两支，两支不能互相污染。"""
+    """Two branches off one base plan do not leak into each other."""
     base = filter(C.chain == "op")
     base_before = base.to_dict()
 
     a = base.dedup("tx_id")
     b = base.filter(C.amount > 0)
 
-    assert base.to_dict() == base_before          # base 没被改
-    assert "deduplicate" not in str(b.to_dict())  # b 里没有 a 的 dedup
+    assert base.to_dict() == base_before          # base unchanged
+    assert "deduplicate" not in str(b.to_dict())  # b has none of a's dedup
     assert a.to_dict() != b.to_dict()
 
 
-# ---------------------------------------------------------------- and / or 保护
+# ---------------------------------------------------------------- the and / or guard
 
 def test_python_and_raises_instead_of_dropping_a_side():
-    """`A and B` 会返回后一个真值 -> 条件静默只剩一半。必须报错。"""
+    """`A and B` evaluates to the second operand -> half the condition silently gone. Must raise."""
     with pytest.raises(TypeError, match="truth value"):
         (C.a == 1) and (C.b == 2)
 
@@ -103,12 +103,12 @@ def test_python_or_and_not_raise_too():
 
 
 def test_missing_parentheses_is_reported_not_silently_accepted():
-    """`C.a == 1 & C.b == 2`：`&` 优先级高于 `==`，先算 `1 & C.b`。"""
+    """`C.a == 1 & C.b == 2`: `&` binds tighter than `==`, so `1 & C.b` comes first."""
     with pytest.raises(TypeError):
         C.a == 1 & C.b == 2
 
 
-# ---------------------------------------------------------------- SQL 编译
+# ---------------------------------------------------------------- SQL compilation
 
 @pytest.mark.parametrize("expr,sql", [
     (C.amount > 100, "`amount` > 100"),
@@ -130,7 +130,7 @@ def test_sql_compilation(expr, sql):
 
 
 def test_none_compiles_to_is_null():
-    """`= NULL` 在 SQL 里永远不匹配任何行，只有 IS NULL 是对的。"""
+    """`= NULL` matches no row in SQL; only IS NULL is right."""
     assert (C.a == None).to_sql() == "`a` IS NULL"        # noqa: E711
     assert (C.a != None).to_sql() == "`a` IS NOT NULL"    # noqa: E711
 
@@ -146,7 +146,7 @@ def test_string_literals_are_escaped():
 
 
 def test_a_quote_cannot_break_out_of_the_literal():
-    """经典注入形状：闭引号 + 追加条件。转义后整串仍是一个字面量。"""
+    """The classic injection shape -- a closing quote plus an extra condition -- stays one literal."""
     sql = (C.a == "' OR '1'='1").to_sql()
     assert sql == "`a` = ''' OR ''1''=''1'"
     assert sql.count("'") % 2 == 0
@@ -162,10 +162,10 @@ def test_unsupported_value_type_is_rejected():
         (C.a == {"not": "a scalar"}).to_sql()
 
 
-# ---------------------------------------------------------------- 查询链
+# ---------------------------------------------------------------- the query chain
 
 class _Recorder:
-    """记下 SDK 到底发了什么，不连服务端。"""
+    """Record what the SDK actually sends, without a server."""
 
     def __init__(self):
         self.calls = []
@@ -185,7 +185,8 @@ class _Recorder:
 
 @pytest.fixture
 def recorder(monkeypatch):
-    """两个模块都要打桩：查询链走 _query 的 _client，find 走 _table.table 的。"""
+    """Both modules are stubbed: the query chain goes through _query's _client, find through
+    _table.table's."""
     import blockdb._query as q
     import blockdb._table.table as t
     rec = _Recorder()
@@ -222,7 +223,7 @@ def test_scan_builds_a_backticked_statement(recorder):
 
 
 def test_scan_carries_no_order_by_or_limit(recorder):
-    """scan 服务端禁 ORDER BY / LIMIT，所以链上这两个东西不能漏进 SQL。"""
+    """The scan service rejects ORDER BY / LIMIT, so neither may leak into the SQL."""
     NormalTable("demo.records").filter(C.a == 1).scan()
     sql = recorder.calls[0][1]
     assert "ORDER BY" not in sql.upper() and "LIMIT" not in sql.upper()
@@ -263,18 +264,18 @@ def test_filter_rejects_a_non_expression():
         NormalTable("demo.records").filter("amount > 100")
 
 
-# ---------------------------------------------------------------- 公开面
+# ---------------------------------------------------------------- the public surface
 
 def test_the_dead_catalyst_filter_is_gone():
-    """顶层 blockdb.filter 产出的 Catalyst JSON 没有任何消费方，六期删掉它，
-    同名的两个 filter 也就不存在了。"""
+    """There is no top-level blockdb.filter (its JSON had no consumer), so the two same-named
+    filters cannot be confused."""
     import blockdb
     assert not hasattr(blockdb, "filter")
     assert "filter" not in blockdb.__all__
 
 
 def test_operator_class_is_not_public():
-    """会议：移除 operator 类，只能由 filter() / dedup() 起链。"""
+    """There is no operator class: a plan starts at filter() / dedup()."""
     import blockdb
     import blockdb.operator as op_mod
     assert not hasattr(blockdb, "Operator")
@@ -295,10 +296,10 @@ def test_dedup_accepts_C_as_well_as_strings():
     assert dedup(C.tx_id).to_dict() == dedup("tx_id").to_dict()
 
 
-# ---------------------------------------------------------------- find（一期改名）
+# ---------------------------------------------------------------- find
 
 def test_find_replaces_filter_rows(recorder):
-    """一期定的名字：手写 SQL 条件那条路叫 find，跟读取面其余方法一个词汇。"""
+    """The hand-written SQL condition path is called find, in the same vocabulary as the other reads."""
     NormalTable("demo.records").find(filters="amount > 100", order_by="id asc", limit=5)
     assert recorder.calls == [("filter_rows", "demo.records", "amount > 100", "id asc", 5, 0)]
 
@@ -313,7 +314,7 @@ def test_filter_rows_is_gone():
 
 
 def test_find_and_the_expression_form_reach_the_same_rpc(recorder):
-    """两条路都落到 FilterRows：一条自己写 SQL，一条由 C 表达式编译出来。"""
+    """Both paths end in FilterRows: one with hand-written SQL, one compiled from C expressions."""
     NormalTable("demo.records").find(filters="`amount` > 100")
     NormalTable("demo.records").filter(C.amount > 100).query()
     assert [c[0] for c in recorder.calls] == ["filter_rows", "filter_rows"]

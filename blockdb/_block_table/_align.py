@@ -1,8 +1,6 @@
 """Height alignment — the state machine behind `Subscribe.listen()`.
 
-Internal. It used to be the public `Aligned` class wrapping a `Subscribe`; phase 3 folded it into
-`Subscribe(tables=..., requires=...)` because a subscription is always aligned and there was never
-a reason to build the two separately.
+Internal: `Subscribe(tables=..., requires=...)` runs it, since a subscription is always aligned.
 
 ### Semantics (normative)
 
@@ -186,17 +184,16 @@ class Aligner:
         """A required table's current consensus height; looked up on the spot when no event for it
         has arrived yet (and cached in memory afterwards).
 
-        This used to be initialised to **0**, which had two problems:
+        Not initialised to 0, for two reasons:
 
         1. **A table whose start is not 0 would stall forever**: heights below the start never hold
-           data (the server rejects such writes), yet the watermark sat at 0, so those heights never
-           passed Check B -- the pipeline silently emitted nothing. Now an empty table's consensus
-           is `start_height - 1` (see `_query_consensus_height`), meaning "heights before the start
-           are none of its business, let them through; wait for it from the start onwards".
-        2. **Waiting for an event needlessly**: a required table may already have processed a lot,
-           but until its first subscription event arrived the watermark was 0, holding back every
-           source height received before that until the first required event produced a diff range.
-           Looking it up right away removes that window.
+           data (the server rejects such writes), so a watermark of 0 would keep those heights from
+           ever passing Check B. An empty table's consensus is `start_height - 1` instead (see
+           `_query_consensus_height`): "heights before the start are none of its business, let
+           them through; wait for it from the start onwards".
+        2. **No waiting for an event**: a required table may already have processed a lot, and a
+           watermark of 0 until its first event would hold back every source height received
+           before then. Looking it up right away removes that window.
         """
         con = self._con_height.get(table_id)
         if con is None:
@@ -439,8 +436,8 @@ class _RecentHeights:
 
     Bounded rather than a plain set because a subscription is meant to run for the life of the
     process, and an unbounded one grows with every block forever. The window only has to outlive
-    the repeats the stream produces -- a block's two announcements (tens of milliseconds, measured
-    in prod) and the re-publishes a reconnect replays -- so RECENT_HEIGHTS is generous by a wide
+    the repeats the stream produces -- a block's two announcements (tens of milliseconds apart) and
+    the re-publishes a reconnect replays -- so RECENT_HEIGHTS is generous by a wide
     margin.
     """
 

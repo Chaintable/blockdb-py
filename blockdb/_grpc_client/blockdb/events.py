@@ -1,6 +1,6 @@
 """Event data classes of the grpc_client layer.
 
-blockdb.Subscribe above (Phase 2/3) wraps them once more. These are the internal shapes and do
+blockdb.Subscribe above wraps them once more. These are the internal shapes and do
 not depend on the blockdb package (grpc_client is the lower layer and must not reference upwards).
 """
 

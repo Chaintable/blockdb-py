@@ -1,10 +1,13 @@
-"""对齐器的囤积上限：一个 source 远远落后时不再无限囤积（address_used_chain.arb, 2026-10 OOM）。
+"""The aligner's hold cap: a source far behind the others no longer makes it hold events without
+limit (which ran a process out of memory).
 
-钉住四件事：
-  - 上限以内行为不变（只慢几秒的 source 照常等）
-  - 超上限后囤积量不再增长，凑不齐的新高度记成区间交出去
-  - 永远凑不齐的高度过宽限期后放掉：source 跳过的记成区间，落在别人订阅窗口之前的只计数
-  - 区间合并 / 只交一次
+Pins four things:
+  - under the cap nothing changes (a source a few seconds behind is waited for as before)
+  - past the cap what is held stops growing, and new heights that cannot align are handed over as
+    ranges
+  - heights that can never align are released after a grace period: ones a source skipped become
+    ranges, ones before another source's subscription window are only counted
+  - ranges are merged and handed over once
 """
 
 import sys
@@ -49,13 +52,14 @@ def test_below_the_cap_nothing_changes(monkeypatch):
         assert feed(a, TX, h) == []
     assert a.backlog()["held"] == 50
     out = [x for h in range(1, 51) for x in feed(a, TOKEN, h)]
-    assert out == list(range(1, 51)), "慢一点的 source 到了，囤着的高度一个不少地放出来"
+    assert out == list(range(1, 51)), "once the slower source arrives, every held height is released"
     b = a.backlog()
     assert b["held"] == 0 and b["dropped_blocks"] == 0 and a.take_dropped() == []
 
 
 def test_marks_stay_under_the_cap_however_events_interleave(monkeypatch):
-    """tx 先推一大串、contract 后补：已囤高度照收 contract 的标记，但总数仍不超过 held_max。"""
+    """tx runs far ahead and contract catches up: held heights still take contract's marks, but the
+    total never exceeds held_max."""
     no_consensus(monkeypatch)
     a = Aligner([TX, CON, TOKEN], [], held_max=900)
     for start in range(1, 20_001, 2000):
@@ -69,16 +73,16 @@ def test_marks_stay_under_the_cap_however_events_interleave(monkeypatch):
 def test_over_the_cap_memory_stops_growing(monkeypatch):
     no_consensus(monkeypatch)
     a = Aligner([TX, CON, TOKEN], [], held_max=1000)
-    for h in range(5_000_000, 5_020_000):        # tx/contract 在前面跑，token_transfer 一直不来
+    for h in range(5_000_000, 5_020_000):        # tx/contract run ahead, token_transfer never comes
         feed(a, TX, h)
         feed(a, CON, h)
     b = a.backlog()
-    assert b["held"] == 2 * 333, "囤积量停在上限（每个 source 一份 1000/3 个高度），不再随块数增长"
+    assert b["held"] == 2 * 333, "held stops at the cap (1000/3 heights per source) instead of growing"
     assert len(a._blocks[TX]) + len(a._blocks[CON]) == b["held"]
     assert b["dropped_blocks"] == 20_000 - 333
     assert b["dropped_at_cap"] == b["dropped_blocks"]
-    assert a.take_dropped() == [(5_000_333, 5_019_999)], "被丢的高度合并成一段区间"
-    assert a.take_dropped() == [], "区间只交一次"
+    assert a.take_dropped() == [(5_000_333, 5_019_999)], "the dropped heights merge into one range"
+    assert a.take_dropped() == [], "a range is handed over once"
 
 
 def test_held_heights_still_complete_when_over_the_cap(monkeypatch):
@@ -88,14 +92,15 @@ def test_held_heights_still_complete_when_over_the_cap(monkeypatch):
         feed(a, TX, h)
     assert a.backlog()["held"] == 10
     out = [x for h in range(1, 31) for x in feed(a, TOKEN, h)]
-    assert out == list(range(1, 11)), "上限内囤着的照常对齐放出"
+    assert out == list(range(1, 11)), "what was held under the cap aligns and is released as usual"
     assert a.take_dropped() == [(11, 30)]
-    # 落后的 source 在被丢高度上的通知也受上限约束；囤下的那些对面早已走过，宽限期后放掉，
-    # 记成区间（这些高度确实没处理过），给新来的腾出位置
+    # the lagging source's notices for dropped heights are capped too; the ones held, long passed by
+    # the others, are released after the grace period as ranges (they really were not processed),
+    # making room for new ones
     assert a.backlog()["held"] == 10
     a._clock = lambda: 1e12
     feed(a, TOKEN, 31)
-    assert a.backlog()["held"] == 1, "先清扫再判上限：31 有位置囤"
+    assert a.backlog()["held"] == 1, "the sweep runs before the cap check, so 31 has room"
     assert a.take_dropped() == [(11, 20)]
 
 
@@ -107,7 +112,8 @@ def test_single_source_never_drops(monkeypatch):
 
 
 def test_hopeless_height_skipped_by_a_streaming_source_is_dropped(monkeypatch):
-    """token_transfer 在订阅期间跳过了 105（事件丢了 / bundle 写不发事件）：tx 的 105 永远凑不齐。"""
+    """token_transfer skipped 105 during the subscription (event lost / bundle writes emit none), so
+    tx's 105 can never align."""
     no_consensus(monkeypatch)
     clock = Clock()
     a = Aligner([TX, TOKEN], [], clock=clock)
@@ -118,18 +124,19 @@ def test_hopeless_height_skipped_by_a_streaming_source_is_dropped(monkeypatch):
     assert a.backlog()["held"] == 1
     clock.t += align_module.HOPELESS_GRACE_S - 1
     feed(a, TX, 111)
-    assert a.backlog()["held"] == 2, "宽限期内不动"
+    assert a.backlog()["held"] == 2, "untouched within the grace period"
     clock.t += align_module.SWEEP_S
     feed(a, TX, 112)
     b = a.backlog()
-    assert b["held"] == 2, "105 放掉了（111/112 还在等 token_transfer）"
+    assert b["held"] == 2, "105 was released (111/112 still wait for token_transfer)"
     assert a.take_dropped() == [(105, 105)]
     assert b["before_window"] == 0
-    assert b["dropped_at_cap"] == 0, "source 跳过的不算「落后太多」"
+    assert b["dropped_at_cap"] == 0, "a height a source skipped is not 'too far behind'"
 
 
 def test_lagging_sources_own_events_are_let_go_but_not_recorded(monkeypatch):
-    """token_transfer 还在 470 万回填，tx 早在 5.14 亿：前者的通知等不来对面，只计数不当洞。"""
+    """token_transfer is backfilling near 4.7M while tx is at 514M: its notices will never meet the
+    others, so they are only counted, not treated as holes."""
     no_consensus(monkeypatch)
     clock = Clock()
     a = Aligner([TX, TOKEN], [], clock=clock)
@@ -140,7 +147,7 @@ def test_lagging_sources_own_events_are_let_go_but_not_recorded(monkeypatch):
     clock.t += align_module.HOPELESS_GRACE_S + align_module.SWEEP_S
     feed(a, TOKEN, 4_700_200)
     b = a.backlog()
-    assert b["held"] == 2, "只剩 tx 的 514,619,000（等 token_transfer 追上来）和刚到的那一条"
+    assert b["held"] == 2, "only tx's 514,619,000 (waiting for token_transfer) and the newest one"
     assert b["before_window"] == 200
     assert b["dropped_blocks"] == 0 and a.take_dropped() == []
 
@@ -153,7 +160,7 @@ def test_height_waiting_on_requires_is_never_swept(monkeypatch):
     feed(a, TX, 100)
     clock.t += align_module.HOPELESS_GRACE_S * 10
     feed(a, TX, 101)
-    assert a.backlog()["held"] == 2, "所有 source 都到了、只差 requires 的高度一定会等到，不能扫掉"
+    assert a.backlog()["held"] == 2, "a height every source has, waiting only on requires, will come and must not be swept"
 
 
 def test_dropped_ranges_merge_and_stay_bounded():

@@ -85,20 +85,6 @@ _channel_cache = {}
 _stub_cache = {}
 _CACHE_MISS = object()
 
-# Legacy direct endpoints (no longer used in code, but the proxy uses them; kept for reference and
-# for manually passing an endpoint while debugging):
-#   prod meta/time_meta/block_meta: blockdb-meta-627ca6a3ad9713e0.elb.ap-northeast-1.amazonaws.com:8080
-#   prod read/block_read/time_read: blockdb-read-4a1a0be2b32c32af.elb.ap-northeast-1.amazonaws.com:8080
-#   prod block_blockread:           blockdb-block-read-99c2b9d94650e250.elb.ap-northeast-1.amazonaws.com:8080
-#   prod table_scan:                blockdb-scan-3034a260ff6376c4.elb.ap-northeast-1.amazonaws.com:8080
-#   prod write/block_write/time_write: blockdb-write-cd8648183da98da5.elb.ap-northeast-1.amazonaws.com:8080
-#   prod block_subscribe:           blockdb-subscribe-ae469325e531df28.elb.ap-northeast-1.amazonaws.com:8080
-#   dev  meta:       blockdb-meta-dev-7f762321d6b82592.elb.ap-northeast-1.amazonaws.com:8080
-#   dev  read:       blockdb-read-dev-e9ef76884dc9a81c.elb.ap-northeast-1.amazonaws.com:8080
-#   dev  block_read: blockdb-block-read-dev-290e9edf7193f178.elb.ap-northeast-1.amazonaws.com:8080
-#   dev  scan:       blockdb-scan-dev-150733f3c27a77e8.elb.ap-northeast-1.amazonaws.com:8080
-#   dev  write:      blockdb-write-dev-defe4e302b87252a.elb.ap-northeast-1.amazonaws.com:8080
-#   dev  subscribe:  blockdb-subscribe-dev-ed06cf02d6c313e0.elb.ap-northeast-1.amazonaws.com:8080
 _PROXY_ENV = "PROXY_SOCKET_PATH"
 
 # The route of each kind is printed to stdout only once.

@@ -1,6 +1,6 @@
-"""operator AST 单元测试。
+"""The operator plan builder.
 
-blockx 侧还没接 substrait 解释器，这里只校验 SDK 这边能正确生成预期的 JSON 形状。
+Checks the JSON shape the SDK produces; interpreting it is the backend's job.
 """
 
 import json
@@ -32,7 +32,7 @@ def test_filter_then_dedup_matches_example():
     assert read["named_table"] == {"names": ["source_table"]}
     schema = read["base_schema"]["names"]
     assert set(schema) == {"value", "name", "tx_id", "from_addr"}, schema
-    # first-seen order = filter 里 value, name; 然后 dedup 里 tx_id, from_addr
+    # first-seen order = value, name from the filter, then tx_id, from_addr from the dedup
     assert schema == ["value", "name", "tx_id", "from_addr"], schema
 
     idx = {n: i for i, n in enumerate(schema)}
@@ -120,7 +120,8 @@ def test_repeated_column_index_stable():
 
 
 def test_chain_returns_a_new_plan_each_step():
-    """六期改掉的老行为：以前每一步都改自身并 return self，复用一个 op 建两个分支会互相污染。"""
+    """Every step returns a new plan, so two branches built off one shared prefix cannot leak into
+    each other."""
     base = op_filter(Column("a") == 1)
     branched = base.dedup("a")
     assert branched is not base

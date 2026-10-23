@@ -1,12 +1,12 @@
 """Saying which call failed, and what to do about it, when the server says no.
 
-A failed RPC used to reach the user as grpc's own error, e.g.
+grpc's own error, e.g.
 
     <_InactiveRpcError of RPC that terminated with:
         status = StatusCode.RESOURCE_EXHAUSTED
         details = "grpc: received message larger than max (18874117 vs. 16777216)"
 
-which names neither the API nor the table, nor whether it was the request or the answer that was
+names neither the API nor the table, nor whether it was the request or the answer that was
 too big -- and a notebook that catches and prints `{e!r}` has no traceback to fill that in. So each
 public method that reaches the server runs under `explained(...)`, which re-raises a failed RPC as
 `BlockDBRpcError`: the same status, prefixed with `TimeTable.write on price.price.hood`, and for

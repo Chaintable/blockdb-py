@@ -1,4 +1,5 @@
-"""batch.upload 的重试：5xx / 连接错误重试，4xx 当场报。用真实本地 HTTP server。"""
+"""batch.upload retries 5xx and connection errors and raises a 4xx at once. Uses a real local
+HTTP server."""
 
 import sys
 import threading
@@ -13,7 +14,7 @@ from blockdb._grpc_client.blockdb import batch  # noqa: E402
 
 
 def serve(statuses):
-    """依次按 statuses 回应 PUT，返回 (url, 收到的 body 列表, 关闭函数)。"""
+    """Answer PUTs with `statuses` in turn; returns (url, the bodies received, a shutdown function)."""
     bodies = []
     it = iter(statuses)
 
@@ -77,14 +78,14 @@ def test_connection_refused_is_retried(no_sleep):
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
-    s.close()  # 没人监听 -> 连接被拒
+    s.close()  # nobody listening -> connection refused
     with pytest.raises(RuntimeError, match="upload failed"):
         batch.upload(f"http://127.0.0.1:{port}/obj", b"x")
     assert len(no_sleep) == batch._UPLOAD_ATTEMPTS - 1
 
 
 def test_stops_retrying_near_the_signature_expiry(monkeypatch, no_sleep):
-    clock = iter([0.0, batch._UPLOAD_RETRY_WINDOW_S])  # 第一次失败后已过窗口
+    clock = iter([0.0, batch._UPLOAD_RETRY_WINDOW_S])  # past the window after the first failure
     monkeypatch.setattr(batch.time, "monotonic", lambda: next(clock))
     url, bodies, stop = serve([503, 200])
     try:

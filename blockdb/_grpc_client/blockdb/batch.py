@@ -16,8 +16,8 @@ server-side.
 Server-side restriction (for now): the target table must already have a companion `<table>._write`
 job table (created together with the table), otherwise InitWriteJob answers NOT_FOUND.
 
-Block table row format requirements (measured 2026-08-10; violating them makes the job fail without
-recording a reason in the `_write` table):
+Block table row format requirements (violating them makes the job fail without recording a reason
+in the `_write` table):
 - every row carries `block_height` + `block_id` + `block_timestamp`; the server does not fill them
   in by height;
 - HASH / TXID columns need valid 32-character hex (the server stores them as binary and checks the
