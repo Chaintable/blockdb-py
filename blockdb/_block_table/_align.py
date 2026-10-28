@@ -93,9 +93,13 @@ Out-of-order events, skipped blocks, and heights already yielded before a rollba
 """
 
 import bisect
+import random
+import sys
 import threading
 import time
 from collections import deque
+
+import grpc
 
 from blockdb._grpc_client.blockdb import get_consensus_height
 from blockdb._grpc_client.blockdb.events import KIND_COMMITTED
@@ -412,6 +416,34 @@ def _start_height(table_name: str) -> int:
     return h
 
 
+# Retrying the consensus lookup. The aligner calls it from inside `listen()`, so one blip on a
+# blockdb node (connection refused while it restarts) used to escape the subscription as a raw gRPC
+# traceback; the caller could resubscribe, but the user saw a page of red for a read that succeeds
+# a second later. It is a read, so retrying it is always safe.
+_CONSENSUS_ATTEMPTS = 5                 # 4 retries, sleeping ~1+2+4+8s between them
+_CONSENSUS_RETRY_BASE_S = 1.0
+_CONSENSUS_TRANSIENT = frozenset({
+    grpc.StatusCode.UNAVAILABLE,
+    grpc.StatusCode.DEADLINE_EXCEEDED,
+})
+
+
+def _consensus_height_with_retry(table_name: str) -> int:
+    """`get_consensus_height`, retried on a transient failure (see _CONSENSUS_ATTEMPTS)."""
+    delay = _CONSENSUS_RETRY_BASE_S
+    for attempt in range(1, _CONSENSUS_ATTEMPTS + 1):
+        try:
+            return get_consensus_height(table_name)
+        except grpc.RpcError as e:
+            if e.code() not in _CONSENSUS_TRANSIENT or attempt == _CONSENSUS_ATTEMPTS:
+                raise
+            print(f"[blockdb] reading the consensus height of {table_name} failed "
+                  f"({e.code().name}), retrying in {delay:.0f}s "
+                  f"(attempt {attempt}/{_CONSENSUS_ATTEMPTS})", file=sys.stderr, flush=True)
+        time.sleep(random.uniform(delay / 2, delay))
+        delay *= 2
+
+
 def _query_consensus_height(table_name: str) -> int:
     """A required table's consensus height, from the server's `GetConsensusHeight` rpc.
 
@@ -425,7 +457,7 @@ def _query_consensus_height(table_name: str) -> int:
     onwards, heights before the start are none of its business"; see "Consensus height lookup" in
     the module docstring for why 0 would stall the pipeline.
     """
-    con = get_consensus_height(table_name)
+    con = _consensus_height_with_retry(table_name)
     if con == 0:
         return _start_height(table_name) - 1
     return con
