@@ -26,8 +26,10 @@ written to tolerate it:
 
 - **Heights are not monotonic.** A replay delivers e.g. 352, 354, 353, 355.
 - **A block arrives more than once.** Same table, same block id, same COMMITTED kind, `created_at`
-  tens of seconds apart -- upstream re-published it. Each height is still emitted at most once
+  tens of seconds apart -- upstream re-published it. Each block is still emitted at most once
   because `_align` remembers what it has yielded.
+- **A height can come with a second block.** After a reorg the replacement block is announced at a
+  height that already had one; `_align` emits it again so the consumer can overwrite the orphan.
 - **A block is announced twice, by kind.** READABLE as soon as it can be read, COMMITTED once it is
   durable; on `chain.trace.eth` the gap is 0.4-1.1s. Both feed the alignment, so a
   height becomes a candidate at whichever arrives first (`readiness=Committed` gives the committed
@@ -193,12 +195,13 @@ class Subscribe:
         return ids
 
     def listen(self):
-        """Long-running yield of `WorldStateReadyEvent`, **each height once**; a broken stream is
+        """Long-running yield of `WorldStateReadyEvent`, **each block once**; a broken stream is
         retried with backoff until close().
 
         A height is emitted once every table in `tables` has written it and every table in
-        `requires` has reached consensus at or above it -- and at most once, however many times the
-        stream repeats it.
+        `requires` has reached consensus at or above it -- and at most once per block, however many
+        times the stream repeats it. A reorg's replacement block is emitted again at the same
+        height (see `_align`), so the consumer can overwrite what it did for the orphan.
 
         `listen_events()` is the raw form for consumers that want every event, because alignment
         has to refresh a consensus height on every committed event even for a height it has

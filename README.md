@@ -144,7 +144,7 @@ if batch:
 直接订阅会拿到乱序的多表事件，逻辑很乱。`Subscribe` 自己就是这个状态机：
 
 - **`tables`**：你真正想消费的事件源。一个高度要每张都写了才算数。
-- **`requires`**：必须先 ready 的依赖表。Subscribe 会自动查它们的"共识高度"（已连续处理到哪），只有 **`tables` 在 H 上都 ready，且每个 `requires` 的共识高度 ≥ H** 时，才吐出这个高度的 `WorldStateReadyEvent`（`block_id` / `block_height` / `block_timestamp`）。每个高度只吐一次。
+- **`requires`**：必须先 ready 的依赖表。Subscribe 会自动查它们的"共识高度"（已连续处理到哪），只有 **`tables` 在 H 上都 ready，且每个 `requires` 的共识高度 ≥ H** 时，才吐出这个高度的 `WorldStateReadyEvent`（`block_id` / `block_height` / `block_timestamp`）。每个块只吐一次；分叉时同一高度换了新块，会按新块再吐一次（见下）。
 
 **示例代码**
 
@@ -178,7 +178,8 @@ sub.close()
 - `Subscribe` 内部有重连机制：**不管是报错断开还是服务端把 stream 正常收尾**（空闲超时 / 重启 / rebalance 都会），都会退避重连并带上最新游标；`listen()` 是长驻的，只有你 `close()` 或关掉生成器才结束。直接 `for event in sub.listen():` 即可，不需要自己写 try/except 重试。
   - 要从别的线程叫停（比如主线程正卡在等事件、想切去补历史），调 `sub.close()`。
   - 重连带的是**游标**（不是 lookback，那个只在第一次连接用）。断流期间的事件由服务端回放补上，但回放窗口同样只有 1 小时，游标更老会被拒，所以重连前会把它夹到 30 分钟以内——**断流超过半小时的那部分块会漏**，要求不漏就得自己按高度补洞。
-- **底下这条流是乱序的、而且会重复**（prod 实测）：回放顺序可能是 352, 354, 353, 355；同一个块同样的 block_id 会隔几十秒再发一次。`listen()` 已经把这两件事吞掉了——每个高度只吐一次。要看原始事件用 `listen_events()`，它给 `(table_id, WorldStateReadyEvent, kind)`，不对齐、不去重。
+- **底下这条流是乱序的、而且会重复**（prod 实测）：回放顺序可能是 352, 354, 353, 355；同一个块同样的 block_id 会隔几十秒再发一次。`listen()` 已经把这两件事吞掉了——同一个块只吐一次。要看原始事件用 `listen_events()`，它给 `(table_id, WorldStateReadyEvent, kind)`，不对齐、不去重。
+- **分叉（reorg）时同一高度会再吐一次**：一个高度先来了块 A，后来又来了这个高度上没见过的块 B，说明链分叉、A 成了孤块。`listen()` 会按 B 再吐一次这个高度（并打一行 `[subscribe] height ... reorg` 日志），让下游按正主块重写、盖掉孤块那次写进去的行。已经见过的块再来（包括 A 晚到的重发）仍然算重复、不吐。多张 `tables` 时，要所有表都报了新块 B 才吐。
 - 依赖表如果漏处理了中间块（含空块没提交），"共识高度"会停在 gap 前——这就是 `requires` 想要的语义：**没全 ready 的高度坚决不放行**。所以驱动侧要保证每个块都提交 task（空块提交空 task 推进 watermark）。
 - **`readiness`：什么时候算"这张表有这个高度了"**，默认 `RowsReady`（早读）：服务端在块落库前就会先通知一次"这块的行可以读了"。`listen()` 按**先到的那条**放行，所以比只等落库早——`chain.trace.eth` 上实测早 0.4~1.1 秒（块越大差越多）。要退回只看落库事件，传 `readiness=Committed`：
   ```python
