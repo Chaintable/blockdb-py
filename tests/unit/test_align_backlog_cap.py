@@ -190,3 +190,57 @@ def test_subscribe_reports_the_backlog_of_its_listen(monkeypatch):
     assert list(sub.listen()) == []
     assert sub.backlog()["held"] == 5
     assert sub.backlog()["seen"][TX] == (1, 5)
+
+
+def _listen(monkeypatch, sub, heights, held_max, table=TX):
+    """Run sub.listen() over `table`'s events at `heights` with a small hold cap; returns the
+    heights it emitted."""
+    import functools
+    import blockdb._block_table.subscribe as subscribe_module
+    from blockdb._grpc_client.blockdb.events import BlockData, L2Event
+    no_consensus(monkeypatch)
+    monkeypatch.setattr(subscribe_module, "Aligner", functools.partial(Aligner, held_max=held_max))
+
+    def _subscribe_l2(tables, start_at=None, on_call=None, lookback=None):
+        for i, h in enumerate(heights, 1):
+            yield L2Event(table_id=table, block=BlockData(id=f"0x{h:x}", height=h,
+                          timestamp="2026-10-14T00:00:00Z"), created_at=i, kind=KIND_COMMITTED)
+        sub.close()
+
+    monkeypatch.setattr(subscribe_module._client, "subscribe_l2", _subscribe_l2)
+    return [e.block_height for e in sub.listen()]
+
+
+def test_listen_warns_on_stderr_when_it_starts_dropping(monkeypatch, capsys):
+    """Nobody reads backlog(): the drops at the cap get one warning (later ones fall inside
+    DROP_WARN_S), and what is emitted or dropped is unchanged."""
+    sub = Subscribe(tables=[TX, TOKEN])
+    assert _listen(monkeypatch, sub, range(1, 11), held_max=4) == []
+    err = capsys.readouterr().err
+    assert err.count("is dropping heights") == 1
+    assert f"{TX} 3" in err and f"{TOKEN} none yet" in err     # as of the first drop, at height 3
+    b = sub.backlog()
+    assert b["dropped_at_cap"] == 8 and b["dropped_ranges"] == [(3, 10)]
+
+
+def test_the_warning_repeats_only_for_new_drops(monkeypatch, capsys):
+    import blockdb._block_table.subscribe as subscribe_module
+    monkeypatch.setattr(subscribe_module, "DROP_WARN_S", 0)
+    sub = Subscribe(tables=[TX, TOKEN])
+    _listen(monkeypatch, sub, list(range(1, 11)) + [5, 6], held_max=4)   # repeats drop nothing new
+    assert capsys.readouterr().err.count("is dropping heights") == 8
+
+
+def test_a_caller_reading_the_drops_is_not_warned(monkeypatch, capsys):
+    for read in ("backlog", "take_dropped"):
+        sub = Subscribe(tables=[TX, TOKEN])
+        getattr(sub, read)()
+        assert _listen(monkeypatch, sub, range(1, 11), held_max=4) == []
+        assert capsys.readouterr().err == ""
+        assert sub.backlog()["dropped_at_cap"] == 8
+
+
+def test_no_warning_below_the_cap(monkeypatch, capsys):
+    sub = Subscribe(tables=[TX, TOKEN])
+    _listen(monkeypatch, sub, range(1, 11), held_max=1000)
+    assert capsys.readouterr().err == ""
