@@ -36,7 +36,8 @@ written to tolerate it:
   ones only). This does not weaken the join -- see `_align` for why.
 - **One table can be far behind the others** (still backfilling). What waits for it is held in
   memory up to a cap; past the cap heights are dropped and recorded as ranges rather than held
-  until the process runs out of memory. `backlog()` / `take_dropped()` report them.
+  until the process runs out of memory. `backlog()` / `take_dropped()` report them; a caller that
+  reads neither gets a warning on stderr instead, so the drops are never silent.
 
 `listen_events()` is the unaligned, per-table escape hatch that reports which kind each event is.
 
@@ -55,6 +56,7 @@ CURSOR_MAX_AGE_S -- the clamped-away blocks are missed and the caller fills thos
 """
 
 import enum
+import sys
 import threading
 import time
 
@@ -73,6 +75,9 @@ RECONNECT_LOG_INTERVAL_S = 60   # densest reconnect logging (do not flood when t
 # could no longer connect by the time upstream recovers, making the reconnect pointless. 30min
 # leaves plenty of margin.
 CURSOR_MAX_AGE_S = 30 * 60
+# While heights keep being dropped at the hold cap, listen() repeats its stderr warning this often
+# (the first one is immediate). Only for callers that do not read backlog() / take_dropped().
+DROP_WARN_S = 10 * 60
 
 
 class Readiness(enum.Enum):
@@ -135,6 +140,12 @@ class Subscribe:
         self._call = None       # the current underlying gRPC call; close() uses it to stop a blocked recv
         self._stop = threading.Event()   # set = stop reconnecting (and wake up anything waiting in backoff)
         self._aligner = None    # the current listen()'s alignment state, read by backlog() / take_dropped()
+        # A caller that reads backlog() / take_dropped() reports drops itself (blockx's Pipeline
+        # does), so listen() only warns for one that never does -- two warnings for one cause
+        # would be noise.
+        self._watched = False
+        self._warned_at = None  # time of the last drop warning
+        self._warned_cap = 0    # the aligner's at-cap drop count when it was given
 
     def backlog(self) -> dict:
         """What listen() is holding back and what it had to drop -- safe to call from another
@@ -147,7 +158,11 @@ class Subscribe:
         `take_dropped()`; `_align` has the rules). Keys: `held`, `held_max`, `dropped_blocks`,
         `dropped_at_cap`, `dropped_ranges`, `last_drop_age_s`, `before_window`, `seen` ({table:
         (lowest, highest) height it delivered}). Before the first listen() everything is zero.
+
+        Reading this (or `take_dropped()`) marks the caller as watching the drops: listen() then
+        stops warning about them on stderr itself.
         """
+        self._watched = True
         aligner = self._aligner
         if aligner is None:
             return {"held": 0, "held_max": 0, "dropped_blocks": 0, "dropped_at_cap": 0,
@@ -159,6 +174,7 @@ class Subscribe:
     def take_dropped(self) -> list:
         """The height ranges `[(lo, hi), ...]` listen() dropped since the last call (see
         backlog()), handing them over: each range is returned once."""
+        self._watched = True
         aligner = self._aligner
         return aligner.take_dropped() if aligner is not None else []
 
@@ -208,6 +224,7 @@ class Subscribe:
         already emitted.
         """
         aligner = self._aligner = Aligner(self.tables, self.requires)
+        self._warned_cap = 0
         # Every event goes in, kind and all. The two kinds are not interchangeable and `_align` is
         # where that is decided: a source table takes either (whichever arrives first), a required
         # table acts on the committed one alone. Filtering READABLE out here instead would throw
@@ -217,6 +234,28 @@ class Subscribe:
         for table_id, event, kind in self.listen_events():
             for aligned in aligner.feed(table_id, event, kind):
                 yield aligned
+            if not self._watched:
+                self._warn_if_dropping(aligner)
+
+    def _warn_if_dropping(self, aligner):
+        """Warn on stderr that heights are being dropped at the hold cap: at once, then every
+        DROP_WARN_S while it goes on. Only says so -- the drops themselves are unchanged."""
+        at_cap = aligner._dropped_at_cap
+        if at_cap == self._warned_cap:
+            return
+        now = time.monotonic()
+        if self._warned_at is not None and now - self._warned_at < DROP_WARN_S:
+            return
+        self._warned_at, self._warned_cap = now, at_cap
+        b = aligner.backlog()
+        seen = ", ".join(f"{t} {'none yet' if lo_hi is None else f'{lo_hi[1]:,}'}"
+                         for t, lo_hi in b["seen"].items())
+        print(f"[blockdb] warning: Subscribe.listen() is dropping heights: one of the tables is far "
+              f"behind the others, and holding heights back for it reached the cap "
+              f"({b['held_max']:,}). {b['dropped_blocks']:,} height(s) dropped so far are not "
+              f"emitted. Highest height seen per table: {seen}. Backfill the lagging table first; "
+              f"take_dropped() returns the dropped ranges to fill by height once it catches up.",
+              file=sys.stderr, flush=True)
 
     def listen_events(self):
         """The raw, **unaligned** stream as `(table_id, WorldStateReadyEvent, kind)` -- one entry
