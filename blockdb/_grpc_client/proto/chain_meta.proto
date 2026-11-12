@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package meta.chain.v1;
+
+option go_package = "github.com/Chaintable/blockdb/proto/meta/chain/v1;chainmetav1";
+
+// ChainMetaService reads the chain registry. Chains are registered and
+// updated by SQL against the meta DB, so the service has no write RPCs.
+service ChainMetaService {
+  rpc GetChain(GetChainRequest) returns (GetChainResponse);
+  rpc ListChains(ListChainsRequest) returns (ListChainsResponse);
+}
+
+// ChainState mirrors the state column, which only holds these three values.
+enum ChainState {
+  // The chain is registered and its base tables are being set up.
+  CHAIN_STATE_BUILDING = 0;
+  // The chain is in service.
+  CHAIN_STATE_READY = 1;
+  // The chain is retired.
+  CHAIN_STATE_DEPRECATED = 2;
+}
+
+// Chain is a registered chain and the base L2 tables that hold its data.
+message Chain {
+  string id = 1;
+  string block_tid = 2;
+  string tx_tid = 3;
+  string trace_tid = 4;
+  string event_tid = 5;
+  ChainState state = 6;
+}
+
+message GetChainRequest {
+  string chain_id = 1;
+}
+
+message GetChainResponse {
+  Chain chain = 1;
+}
+
+message ListChainsRequest {
+  // Unset lists chains in every state.
+  optional ChainState state = 1;
+}
+
+message ListChainsResponse {
+  // Ordered by id.
+  repeated Chain chains = 1;
+}

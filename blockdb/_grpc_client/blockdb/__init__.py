@@ -217,6 +217,14 @@ def list_block_tables(regex=".*", type=""):
     return _meta().list_block_tables(regex, type)
 
 
+def get_chain(chain_id):
+    return _meta().get_chain(chain_id)
+
+
+def list_chains(state=None):
+    return _meta().list_chains(state)
+
+
 def get_time_table(table_id):
     return _meta().get_time_table(table_id)
 

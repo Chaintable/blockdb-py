@@ -1,9 +1,10 @@
 """Real implementation: blockDB Meta RPC wrappers.
 
-The three meta services are deployed together behind the dev meta ELB (see _ELBS["meta"] in connection.py):
+The four meta services are deployed together behind the dev meta ELB (see _ELBS["meta"] in connection.py):
   TableMetaService  (meta.v1)
   BlockMetaService  (meta.block.v1)
   TimeMetaService   (meta.time.v1)
+  ChainMetaService  (meta.chain.v1, read-only)
 
 Return values are all converted to Python dicts. This is an internal advanced interface (create
 table / change schema / list / drop) and is not exposed to the user SDK -- the `Table.meta` /
@@ -19,6 +20,8 @@ import block_meta_pb2  # noqa: E402
 import block_meta_pb2_grpc  # noqa: E402
 import time_meta_pb2  # noqa: E402
 import time_meta_pb2_grpc  # noqa: E402
+import chain_meta_pb2  # noqa: E402
+import chain_meta_pb2_grpc  # noqa: E402
 
 from blockdb._grpc_client import connection  # noqa: E402
 
@@ -181,6 +184,57 @@ def list_block_tables(regex: str = ".*", type: str = "") -> list:
     stub = connection.get_stub("block_meta", block_meta_pb2_grpc.BlockMetaServiceStub)
     resp = stub.ListBlockTables(block_meta_pb2.ListBlockTablesRequest(regex=regex, type=type))
     return [_block_table_to_dict(t) for t in resp.tables]
+
+
+# ---------- Chain Meta ----------
+# The chain registry: each registered chain and the four base L2 tables holding its data. Rows are
+# written by hand in the meta DB, so the service has no write RPCs and does not check that the
+# named tables exist.
+
+_CHAIN_STATE_PREFIX = "CHAIN_STATE_"
+
+
+def _chain_state_name(value: int) -> str:
+    """`building` / `ready` / `deprecated`: the same spelling as the meta DB's state column."""
+    try:
+        name = chain_meta_pb2.ChainState.Name(value)
+    except ValueError:  # a state added on the server after this stub was generated
+        return str(value)
+    return name[len(_CHAIN_STATE_PREFIX):].lower()
+
+
+def _chain_to_dict(c) -> dict:
+    return {
+        "id": c.id,
+        "block_tid": c.block_tid,
+        "tx_tid": c.tx_tid,
+        "trace_tid": c.trace_tid,
+        "event_tid": c.event_tid,
+        "state": _chain_state_name(c.state),
+    }
+
+
+def get_chain(chain_id: str) -> dict:
+    """One registered chain; an unregistered chain raises grpc NOT_FOUND."""
+    stub = connection.get_stub("chain_meta", chain_meta_pb2_grpc.ChainMetaServiceStub)
+    resp = stub.GetChain(chain_meta_pb2.GetChainRequest(chain_id=chain_id))
+    return _chain_to_dict(resp.chain)
+
+
+def list_chains(state: str = None) -> list:
+    """All registered chains ordered by id, or only those in `state` (building / ready /
+    deprecated). The request field is optional on the wire, so None (every state) and "building"
+    (the enum's zero value) stay distinct."""
+    req = chain_meta_pb2.ListChainsRequest()
+    if state is not None:
+        try:
+            req.state = chain_meta_pb2.ChainState.Value(_CHAIN_STATE_PREFIX + state.upper())
+        except ValueError:
+            raise ValueError(f"unknown chain state {state!r}; expected building, ready or "
+                             f"deprecated") from None
+    stub = connection.get_stub("chain_meta", chain_meta_pb2_grpc.ChainMetaServiceStub)
+    resp = stub.ListChains(req)
+    return [_chain_to_dict(c) for c in resp.chains]
 
 
 # ---------- Time Meta ----------
