@@ -243,6 +243,32 @@ print(row)
 
 ---
 
+### 场景 2.4 — 按已支持的链循环（链注册表）
+
+**场景描述**
+同一套逻辑要在每条链上各跑一份（每条链一个 Pipeline、每条链查一次共识高度……）。支持哪些链、每条链的四张基础表叫什么，由 BlockDB 的链注册表统一登记，脚本里不用自己维护链列表。
+
+**示例代码**
+
+```python
+from blockdb import EventTable, get_chain, list_chains
+
+for chain in list_chains():          # 默认只列在用（ready）的链，按 id 排序
+    print(chain["id"], EventTable(chain["trace_tid"]).get_consensus_height())
+
+get_chain("eth")
+# -> {"id": "eth", "block_tid": "chain.block.eth", "tx_tid": "chain.tx.eth",
+#     "trace_tid": "chain.trace.eth", "event_tid": "chain.event.eth", "state": "ready"}
+```
+
+**最佳实践提示**
+
+- `list_chains(state)`：`"ready"`（默认）= 在用的链；`"building"` = 基础表还在建；`"deprecated"` = 已下线；`None` = 全部。
+- 表名从返回值里取（`chain["trace_tid"]`），别自己拼 `chain.trace.<链>`：现在两者一样，但以注册表为准。
+- `get_chain` 查一条没登记的链会报错（状态码 `NOT_FOUND`）。每次调用都实时读注册表，不缓存。
+
+---
+
 ## 🛠️ 高阶参数与性能调优
 
 ### 写入：返回值与错误

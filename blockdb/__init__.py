@@ -2,8 +2,8 @@
 
 The whole public API is imported from the package root (`from blockdb import ...`).
 Implementation modules are all underscore-prefixed (`_table` / `_block_table` / `_time_table` /
-`_column` / `_operator` / `_query` / `_logical_type`) and are not exposed, so lowercase module
-names do not show up next to the utility classes (`NormalTable` / `EventTable` / ...) in
+`_column` / `_operator` / `_query` / `_logical_type` / `_chain`) and are not exposed, so lowercase
+module names do not show up next to the utility classes (`NormalTable` / `EventTable` / ...) in
 autocompletion.
 
 `blockdb.operator` is the one exception -- a public submodule, because the `filter` it exports
@@ -28,6 +28,7 @@ from blockdb._time_table import TimeTable
 from blockdb._column import C, Column
 from blockdb._condition import IF_LARGER, IF_SMALLER
 from blockdb._logical_type import LogicalType, restore_value
+from blockdb._chain import get_chain, list_chains
 
 __all__ = [
     "__version__",
@@ -46,4 +47,6 @@ __all__ = [
     "IF_LARGER",
     "LogicalType",
     "restore_value",
+    "list_chains",
+    "get_chain",
 ]
