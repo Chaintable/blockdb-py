@@ -19,6 +19,10 @@ message BlockTable {
   string type = 2;
   string chain_id = 3;
   int64 start_height = 4;
+  // Where this table's online window starts; it only moves forward. Only a
+  // chain's trace and event base tables have one, 0 elsewhere and before it
+  // is first computed.
+  int64 online_start_height = 5;
 }
 
 message BlockColumn {

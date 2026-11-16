@@ -114,12 +114,21 @@ def _block_table_to_dict(t) -> dict:
     **Mutable while the table is empty**: the server only allows changing start_height on an empty
     table (changing a non-empty one is rejected), so do not cache it as a constant forever; for a
     table being written it is stable.
+
+    `online_start_height` = where the table's online window starts: **blocks below it can only be
+    read a whole bundle at a time**. A read that names such a block (GetBlockRows, GetEvent /
+    BatchGetEvents with a block) is answered OutOfRange, and a block write is refused. Only a
+    chain's trace and event base tables have one; it is 0 elsewhere, and 0 means no such limit.
+
+    **It moves forward on its own** (the server recomputes it every few minutes, always to a bundle
+    start), so read it when needed instead of caching it for the life of a process.
     """
     return {
         "id": t.id,
         "type": t.type,
         "chain_id": t.chain_id,
         "start_height": t.start_height,
+        "online_start_height": t.online_start_height,
     }
 
 
