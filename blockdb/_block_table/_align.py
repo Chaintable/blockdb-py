@@ -50,19 +50,22 @@ Both hold -> yield the event at H from a source table (the first entry of `table
 skip, keeping the state to retry on the next event. Each block is yielded at most once.
 
 **Reorgs (a second block at the same height)**
-Deduplication is by block, not by height: a height comes round again when it is announced with a
-block id never seen at that height before -- the chain reorganised and the earlier block was
-orphaned. Dropping it as a repeat would leave whatever the consumer did for the orphan in place for
-good (its rows carry the orphan's block id, and `_height` already counts the height as done, so no
-hole repair revisits it).
-- **Only an unseen block id changes a height's block.** Ids already seen there -- the block yielded
-  before, or one already superseded -- are repeats (re-publishes, a reconnect's replay) and are
-  dropped, so a late re-publish of the orphan cannot flip the height back to it.
-- **The newest unseen id wins.** The stream delivers in announcement order and a reorg announces
-  the replacement after the block it replaces, so the latest new id is the canonical one.
-- **All sources must agree on the block.** When a source announces a new block at a held height,
-  the marks other sources left for the old one are cleared: Check A then waits for every source to
-  announce the new block, instead of joining one source's new block with another's orphan.
+Deduplication is by block, not by height, and only against the block yielded last: a height comes
+round again whenever it is announced with a block other than the one yielded there last -- the
+chain reorganised, possibly back to a block it had before (C -> X -> C). Dropping it as a repeat
+would leave whatever the consumer did for the orphan in place for good (its rows carry the orphan's
+block id, and `_height` already counts the height as done, so no hole repair revisits it).
+- **Only the block yielded last is a repeat.** Its second announcement (the COMMITTED after a
+  READABLE), a re-publish and a reconnect's replay are dropped. A block seen at the height earlier
+  is not a repeat: the chain can switch back to it, and then it is the canonical block again.
+- **The newest announcement wins.** A table's announcements arrive in the order its blocks were
+  written, and BlockDB keeps the block written last, so the last announcement is the height's
+  block. A stale replay is followed by the later announcements and ends on the same block.
+- **All sources must agree on the block.** When a source announces a different block at a held
+  height, the marks other sources left for the old one are cleared: Check A then waits for every
+  source to announce the new block, instead of joining one source's new block with another's
+  orphan. A source repeating the block it announced before the switch (its COMMITTED after a
+  READABLE) is its own repeat and does not switch the height back.
 
 **Consensus height lookup**
 A required table's consensus height comes from the server's `GetConsensusHeight` rpc; the SDK does
@@ -121,8 +124,8 @@ from blockdb._grpc_client.blockdb import get_consensus_height
 from blockdb._grpc_client.blockdb.events import KIND_COMMITTED
 
 
-# How many recently emitted heights an Aligner remembers (with the block ids seen at each), so each
-# block is handed out once.
+# How many recently emitted heights an Aligner remembers (with the block yielded last at each), so
+# each block is handed out once.
 RECENT_HEIGHTS = 10000
 # How many (source, height) marks may be held waiting for alignment. One costs ~800 bytes (the event
 # included, measured on a prod pipeline), so this is ~250MB: hours of blocks on any chain, far beyond
@@ -158,7 +161,7 @@ class Aligner:
         self._clock = clock
         self._held_since = {}            # held height -> clock time it was first held
         self._current = {}               # held height -> the block id the sources must agree on
-        self._known = {}                 # held height -> every block id seen there (yielded ones too)
+        self._latest = {}                # held height -> {source: the block id it announced last there}
         self._last_sweep = clock()
         # Read from other threads (backlog / take_dropped) while feed runs on the subscription
         # thread; guards only what follows, never an rpc.
@@ -242,11 +245,11 @@ class Aligner:
             # blocks outright, because an oversized trace block skips the server cache and is only
             # ever announced as COMMITTED.
             #
-            # A block already seen at its height is not marked again. Its second announcement (the
+            # The block yielded last at its height is not marked again. Its second announcement (the
             # COMMITTED after a READABLE, or a re-publish) always arrives after `_judge` dropped what
             # was held for it, so marking it would leave an entry nothing ever clears -- one per
             # block per source, for the life of the process, and every diff-range scan below walks
-            # them. A block id new to the height is a reorg and is taken (see the module doc).
+            # them. Any other block is a reorg and is taken (see the module doc).
             h = event.block_height
             self._note_seen(table_id, h)
             self._maybe_sweep()      # first, so what nothing will complete makes room under the cap
@@ -300,28 +303,34 @@ class Aligner:
 
     def _take_block(self, table_id, h, block_id) -> bool:
         """Decide whether this source's announcement of `block_id` at `h` is marked; False for a
-        repeat. A block id new to the height becomes the height's block, clearing the marks other
-        sources left for the one it replaces."""
-        if h in self._current:
-            known, current = self._known[h], self._current[h]
-        else:
-            known, current = self._yielded.ids_at(h), None
+        repeat. The newest announcement wins: a block other than the height's current one becomes
+        its block, clearing the marks other sources left for the one it replaces."""
+        current = self._current.get(h)
+        if current is None:
+            yielded = self._yielded.block_at(h)
+            if block_id == yielded:
+                return False             # the block yielded last at this height: a repeat
+            if yielded is not None:
+                print(f"[subscribe] height {h:,} was announced again with a different block "
+                      f"({block_id}; yielded there last: {yielded}): a reorg, so the height is "
+                      f"processed again for the new block", flush=True)
+            self._current[h] = block_id
+            self._latest[h] = {table_id: block_id}
+            return True
+        latest = self._latest.setdefault(h, {})
         if block_id == current:
+            latest[table_id] = block_id
             return True                  # the block being waited for, from this or another source
-        if block_id in known:
-            return False                 # yielded already, or superseded: a repeat
-        if known:
-            print(f"[subscribe] height {h:,} was announced again with a different block "
-                  f"({block_id}; seen there before: {', '.join(sorted(known))}): a reorg, so the "
-                  f"height is processed again for the new block", flush=True)
-        if current is not None:
-            for t in self._sources:      # marks for the replaced block no longer count
-                if t != table_id and self._blocks[t].get(h) is not None:
-                    self._ready[t].discard(h)
-                    self._blocks[t].pop(h, None)
-            known.add(block_id)
-        else:
-            self._known[h] = set(known) | {block_id}
+        if latest.get(table_id) == block_id:
+            return False                 # this source repeating what it announced before the switch
+        print(f"[subscribe] height {h:,} was announced with a different block while held "
+              f"({block_id}; held for: {current}): a reorg, so the height waits for the new block",
+              flush=True)
+        for t in self._sources:          # marks for the replaced block no longer count
+            if t != table_id and self._blocks[t].get(h) is not None:
+                self._ready[t].discard(h)
+                self._blocks[t].pop(h, None)
+        latest[table_id] = block_id
         self._current[h] = block_id
         return True
 
@@ -330,7 +339,7 @@ class Aligner:
             if self._check_aligned(h):
                 blk = self._pick_block_at(h)
                 if blk is not None:
-                    self._yielded.add(h, self._known.get(h, ()))
+                    self._yielded.add(h, blk.block_id)
                     # The height is done with, so drop what was held for it. `_yielded` is bounded
                     # on its own, but without this the two per-table structures keep growing with
                     # every block for the life of the process -- which is the same slow leak the
@@ -345,7 +354,7 @@ class Aligner:
             self._blocks[t].pop(h, None)
         self._held_since.pop(h, None)
         self._current.pop(h, None)
-        self._known.pop(h, None)
+        self._latest.pop(h, None)
 
     def _note_seen(self, table_id, h):
         with self._stats_lock:
@@ -513,32 +522,32 @@ def _query_consensus_height(table_name: str) -> int:
 
 
 class _RecentHeights:
-    """The heights already emitted, with the block ids seen at each, over a bounded window.
+    """The heights already emitted, with the block yielded last at each, over a bounded window.
 
     Bounded rather than a plain set because a subscription is meant to run for the life of the
     process, and an unbounded one grows with every block forever. The window only has to outlive
     the repeats the stream produces -- a block's two announcements (tens of milliseconds apart) and
     the re-publishes a reconnect replays -- so RECENT_HEIGHTS is generous by a wide
-    margin. The ids are what tells a repeat from a reorg (see the module doc).
+    margin. The block id is what tells a repeat from a reorg (see the module doc).
     """
 
     def __init__(self, keep=RECENT_HEIGHTS):
         self._keep = keep
         self._order = deque()
-        self._seen = {}                  # height -> set of block ids
+        self._seen = {}                  # height -> the block id yielded there last
 
-    def add(self, height, block_ids=()) -> None:
+    def add(self, height, block_id=None) -> None:
         if height in self._seen:
-            self._seen[height].update(block_ids)
+            self._seen[height] = block_id
             return
-        self._seen[height] = set(block_ids)
+        self._seen[height] = block_id
         self._order.append(height)
         if len(self._order) > self._keep:
             self._seen.pop(self._order.popleft(), None)
 
-    def ids_at(self, height) -> set:
-        """The block ids seen at an emitted height (empty when it was not emitted, or evicted)."""
-        return self._seen.get(height, set())
+    def block_at(self, height):
+        """The block yielded last at an emitted height (None when it was not emitted, or evicted)."""
+        return self._seen.get(height)
 
     def __contains__(self, height) -> bool:
         return height in self._seen
