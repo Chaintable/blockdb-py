@@ -65,7 +65,10 @@ block id, and `_height` already counts the height as done, so no hole repair rev
   height, the marks other sources left for the old one are cleared: Check A then waits for every
   source to announce the new block, instead of joining one source's new block with another's
   orphan. A source repeating the block it announced before the switch (its COMMITTED after a
-  READABLE) is its own repeat and does not switch the height back.
+  READABLE) is its own repeat and does not switch the height back. Neither does a source that has
+  not announced the new block yet when it announces the block yielded last: by the write order
+  above, a real switch back would reach that source only after its announcement of the new block,
+  so this is the source's own late repeat (its COMMITTED arriving after the others moved on).
 
 **Consensus height lookup**
 A required table's consensus height comes from the server's `GetConsensusHeight` rpc; the SDK does
@@ -247,9 +250,10 @@ class Aligner:
             #
             # The block yielded last at its height is not marked again. Its second announcement (the
             # COMMITTED after a READABLE, or a re-publish) always arrives after `_judge` dropped what
-            # was held for it, so marking it would leave an entry nothing ever clears -- one per
-            # block per source, for the life of the process, and every diff-range scan below walks
-            # them. Any other block is a reorg and is taken (see the module doc).
+            # was held for it (possibly while the height is already held for a newer block, which
+            # `_take_block` handles), so marking it would leave an entry nothing ever clears -- one
+            # per block per source, for the life of the process, and every diff-range scan below
+            # walks them. Any other block is a reorg and is taken (see the module doc).
             h = event.block_height
             self._note_seen(table_id, h)
             self._maybe_sweep()      # first, so what nothing will complete makes room under the cap
@@ -323,6 +327,12 @@ class Aligner:
             return True                  # the block being waited for, from this or another source
         if latest.get(table_id) == block_id:
             return False                 # this source repeating what it announced before the switch
+        if table_id not in latest and block_id == self._yielded.block_at(h):
+            # This source has not announced the block being waited for, so its announcement of the
+            # block yielded last is its own late repeat, not a switch back (see the module doc).
+            # Taking it as a switch would clear the other sources' marks for the new block, and
+            # their next announcements of it are then dropped as repeats: the height never aligns.
+            return False
         print(f"[subscribe] height {h:,} was announced with a different block while held "
               f"({block_id}; held for: {current}): a reorg, so the height waits for the new block",
               flush=True)
