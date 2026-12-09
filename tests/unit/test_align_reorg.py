@@ -7,10 +7,11 @@ again, so the consumer overwrites what it wrote for the orphan. Pins:
   - a switch back to a block seen there earlier (C -> X -> C) is emitted again, one source and several
   - before emitting, a new block replaces the held one, and every source must announce the new block;
     a source repeating what it announced before the switch does not switch the height back
-  - a source that has not announced the new block yet repeating the block yielded last (its late
-    COMMITTED) does not switch the height back either; one that has announced it still can
+  - a source's mark counts while its last announcement is the height's block: a slower source's
+    stale announcement (a late COMMITTED, a restart's replay running behind) only delays the new
+    block, it does not lose it; a source that announced the new block can still switch back
   - over every interleaving of two sources' announcements, the last block emitted is the height's
-    final block (or nothing is emitted, which leaves a hole for repair rather than an orphan)
+    final block
   - requires still hold back a re-emitted height
   - a replaced height nothing will complete is still released by the sweep (no leak)
 """
@@ -121,10 +122,10 @@ def test_held_height_switches_to_the_new_block_before_emitting(monkeypatch):
     assert feed(a, TRACE, ORPHAN) == [] and feed(a, EVENT, CANON) == []
 
 
-def test_a_late_committed_of_the_yielded_block_does_not_switch_the_height_back(monkeypatch):
+def test_a_late_committed_of_the_yielded_block_does_not_lose_the_new_block(monkeypatch):
     # EVENT has announced both kinds of the new block when TRACE's COMMITTED for the orphan
-    # arrives. Taking it as a switch back would clear EVENT's mark for CANON, and EVENT has
-    # nothing more to announce: the height would never align on CANON.
+    # arrives. EVENT has nothing more to announce, so its mark for CANON must count again once
+    # TRACE announces CANON.
     consensus(monkeypatch)
     a = Aligner([EVENT, TRACE], [])
     feed(a, EVENT, ORPHAN, kind=KIND_READABLE)
@@ -133,14 +134,13 @@ def test_a_late_committed_of_the_yielded_block_does_not_switch_the_height_back(m
     assert feed(a, EVENT, CANON, kind=KIND_READABLE) == []
     assert feed(a, EVENT, CANON) == []
     assert feed(a, TRACE, ORPHAN) == [], "TRACE's late COMMITTED for the block yielded last"
-    assert a._current[H] == CANON and H in a._ready[EVENT], "the height still waits for CANON"
     assert feed(a, TRACE, CANON, kind=KIND_READABLE) == [(H, CANON)]
     assert feed(a, TRACE, CANON) == []
 
 
-def test_a_late_committed_between_the_new_blocks_kinds_does_not_switch_back(monkeypatch):
-    # Same, but EVENT's COMMITTED for CANON comes after TRACE's late one, which used to drop it as
-    # EVENT repeating what it announced before the switch.
+def test_a_late_committed_between_the_new_blocks_kinds_does_not_lose_the_new_block(monkeypatch):
+    # Same, but EVENT's COMMITTED for CANON comes after TRACE's late one, and is EVENT repeating
+    # what it announced before the switch.
     consensus(monkeypatch)
     a = Aligner([EVENT, TRACE], [])
     feed(a, EVENT, ORPHAN, kind=KIND_READABLE)
@@ -165,6 +165,18 @@ def test_a_source_that_announced_the_new_block_can_still_switch_back(monkeypatch
     assert feed(a, TRACE, ORPHAN) == [(H, ORPHAN)]
 
 
+def test_a_replay_running_ahead_on_one_source_still_emits_the_new_block(monkeypatch):
+    # A restarted process replays the recent blocks with nothing yielded yet. EVENT's replay
+    # reaches the height's both blocks before TRACE's does; the consumer has the orphan's output
+    # from before the restart, so CANON must be emitted.
+    consensus(monkeypatch)
+    a = Aligner([EVENT, TRACE], [])
+    assert feed(a, EVENT, ORPHAN) == []
+    assert feed(a, EVENT, CANON) == []
+    assert feed(a, TRACE, ORPHAN) == []
+    assert feed(a, TRACE, CANON) == [(H, CANON)]
+
+
 def _interleavings(a, b):
     """Every merge of two announcement sequences that keeps each one's own order."""
     n = len(a) + len(b)
@@ -182,22 +194,27 @@ def _interleavings(a, b):
 
 def test_every_interleaving_ends_on_the_final_block(monkeypatch, capsys):
     # Each source announces the height's blocks in the order they were written (both kinds of
-    # each; an oversized trace block only as COMMITTED), and the sources interleave freely. The
-    # consumer keeps whatever it wrote last, so the last block emitted must be the final one.
-    # Emitting nothing is allowed: the height is then a hole that repair fills, not an orphan.
+    # each; an oversized trace block only as COMMITTED; a replay only as COMMITTED), and the
+    # sources interleave freely. The consumer keeps whatever it wrote last -- possibly before a
+    # restart, when nothing has been emitted in this process -- so the last block emitted must be
+    # the final one, and something must be emitted.
     consensus(monkeypatch)
     both, committed = (KIND_READABLE, KIND_COMMITTED), (KIND_COMMITTED,)
-    for chain in ([ORPHAN, CANON], [ORPHAN, CANON, ORPHAN]):
-        for trace_kinds in (both, committed):
-            ev_seq = [(b, k) for b in chain for k in both]
-            tr_seq = [(b, k) for b in chain for k in trace_kinds]
-            for order in _interleavings(ev_seq, tr_seq):
-                a = Aligner([EVENT, TRACE], [])
-                out = []
-                for table, block_id, kind in order:
-                    out += feed(a, table, block_id, kind=kind)
-                assert not out or out[-1] == (H, chain[-1]), (chain, order, out)
-            capsys.readouterr()              # the reorg log lines, thousands of them
+    cases = [(chain, ev_kinds, tr_kinds)
+             for chain in ([ORPHAN, CANON], [ORPHAN, CANON, ORPHAN])
+             for ev_kinds, tr_kinds in ((both, both), (both, committed), (committed, committed))]
+    cases += [([ORPHAN, CANON, ORPHAN, CANON], ev_kinds, tr_kinds)
+              for ev_kinds, tr_kinds in ((both, committed), (committed, committed))]
+    for chain, ev_kinds, tr_kinds in cases:
+        ev_seq = [(b, k) for b in chain for k in ev_kinds]
+        tr_seq = [(b, k) for b in chain for k in tr_kinds]
+        for order in _interleavings(ev_seq, tr_seq):
+            a = Aligner([EVENT, TRACE], [])
+            out = []
+            for table, block_id, kind in order:
+                out += feed(a, table, block_id, kind=kind)
+            assert out and out[-1] == (H, chain[-1]), (chain, order, out)
+        capsys.readouterr()                  # the reorg log lines, thousands of them
 
 
 def test_requires_still_hold_back_a_re_emitted_height(monkeypatch):
