@@ -61,11 +61,16 @@ block id, and `_height` already counts the height as done, so no hole repair rev
 - **The newest announcement wins.** A table's announcements arrive in the order its blocks were
   written, and BlockDB keeps the block written last, so the last announcement is the height's
   block. A stale replay is followed by the later announcements and ends on the same block.
-- **All sources must agree on the block.** When a source announces a different block at a held
-  height, the marks other sources left for the old one are cleared: Check A then waits for every
-  source to announce the new block, instead of joining one source's new block with another's
-  orphan. A source repeating the block it announced before the switch (its COMMITTED after a
-  READABLE) is its own repeat and does not switch the height back.
+- **All sources must agree on the block.** A source's mark counts only while the block it
+  announced last at the height is the height's block. When a source announces a different block
+  at a held height, the other sources still on the old block are unmarked -- Check A then waits for
+  every source to announce the new block, instead of joining one source's new block with another's
+  orphan -- and a source whose last announcement already is the new block is marked again. A mark
+  must not be cleared for good: a source does not announce a block twice, so the height would wait
+  forever whenever a slower source's stale announcement (its late COMMITTED, or a replay running
+  behind the other source's) briefly switched it away. A source repeating the block it announced
+  before the switch (its COMMITTED after a READABLE) is its own repeat and does not switch the
+  height back.
 
 **Consensus height lookup**
 A required table's consensus height comes from the server's `GetConsensusHeight` rpc; the SDK does
@@ -249,7 +254,9 @@ class Aligner:
             # COMMITTED after a READABLE, or a re-publish) always arrives after `_judge` dropped what
             # was held for it, so marking it would leave an entry nothing ever clears -- one per
             # block per source, for the life of the process, and every diff-range scan below walks
-            # them. Any other block is a reorg and is taken (see the module doc).
+            # them. Any other block is a reorg and is taken (see the module doc). If the height is
+            # held for a newer block by then, the late one is taken like any other block, and the
+            # hold clears it.
             h = event.block_height
             self._note_seen(table_id, h)
             self._maybe_sweep()      # first, so what nothing will complete makes room under the cap
@@ -304,7 +311,8 @@ class Aligner:
     def _take_block(self, table_id, h, block_id) -> bool:
         """Decide whether this source's announcement of `block_id` at `h` is marked; False for a
         repeat. The newest announcement wins: a block other than the height's current one becomes
-        its block, clearing the marks other sources left for the one it replaces."""
+        its block, and the other sources' marks then count only where their last announcement is
+        that block."""
         current = self._current.get(h)
         if current is None:
             yielded = self._yielded.block_at(h)
@@ -326,10 +334,16 @@ class Aligner:
         print(f"[subscribe] height {h:,} was announced with a different block while held "
               f"({block_id}; held for: {current}): a reorg, so the height waits for the new block",
               flush=True)
-        for t in self._sources:          # marks for the replaced block no longer count
-            if t != table_id and self._blocks[t].get(h) is not None:
+        # Each source keeps the event it announced last: a mark on the replaced block stops
+        # counting, and one on the new block counts again (see the module doc).
+        for t in self._sources:
+            held = self._blocks[t].get(h)
+            if t == table_id or held is None:
+                continue
+            if held.block_id == block_id:
+                self._ready[t].add(h)
+            else:
                 self._ready[t].discard(h)
-                self._blocks[t].pop(h, None)
         latest[table_id] = block_id
         self._current[h] = block_id
         return True
