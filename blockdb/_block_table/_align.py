@@ -58,9 +58,28 @@ block id, and `_height` already counts the height as done, so no hole repair rev
 - **Only the block yielded last is a repeat.** Its second announcement (the COMMITTED after a
   READABLE), a re-publish and a reconnect's replay are dropped. A block seen at the height earlier
   is not a repeat: the chain can switch back to it, and then it is the canonical block again.
-- **The newest announcement wins.** A table's announcements arrive in the order its blocks were
-  written, and BlockDB keeps the block written last, so the last announcement is the height's
-  block. A stale replay is followed by the later announcements and ends on the same block.
+- **The newest announcement wins.** A table's announcements of one kind arrive in the order its
+  blocks were written, and BlockDB keeps the block written last, so the last announcement is the
+  height's block. A stale replay is followed by the later announcements and ends on the same block.
+- **COMMITTED decides; a READABLE only announces a block new to the height.** The two kinds are
+  not ordered against each other: BlockDB sends a block's READABLE and COMMITTED from two branches
+  running in parallel, so either can come first, and the next block's READABLE can come before the
+  previous block's COMMITTED (A READABLE, B READABLE, A COMMITTED, B COMMITTED). Read as
+  announcements, the late ones switch the height back to a block already replaced: it is emitted
+  again, and a consumer running the two emissions concurrently can end on it. So, per source and
+  height:
+  - A READABLE announces only a block the source has neither announced by READABLE (still waiting
+    for its COMMITTED) nor had committed there. Any other one -- after its own COMMITTED,
+    re-published, replayed on reconnect -- is dropped. A switch back to a block committed there
+    before is announced by its COMMITTED instead, one commit later than early read would.
+  - A COMMITTED for a block announced by READABLE only confirms it and is dropped. The READABLEs
+    announced before that one stop waiting: if their COMMITTED still comes, it announces them.
+  - Any other COMMITTED announces its block, as it always did, and the READABLEs still waiting
+    stop waiting too: should it be the older write after all, their own COMMITTEDs announce them
+    again, and the height still ends on the block committed last.
+  What this cannot tell apart, and leaves on the replaced block: a switch back to a block
+  committed there before whose COMMITTED is lost on the way (its READABLE was dropped), and a
+  replaced block's COMMITTED re-published after the newest one.
 - **All sources must agree on the block.** A source's mark counts only while the block it
   announced last at the height is the height's block. When a source announces a different block
   at a held height, the other sources still on the old block are unmarked -- Check A then waits for
@@ -121,12 +140,12 @@ import random
 import sys
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 
 import grpc
 
 from blockdb._grpc_client.blockdb import get_consensus_height
-from blockdb._grpc_client.blockdb.events import KIND_COMMITTED
+from blockdb._grpc_client.blockdb.events import KIND_COMMITTED, KIND_READABLE
 
 
 # How many recently emitted heights an Aligner remembers (with the block yielded last at each), so
@@ -167,6 +186,12 @@ class Aligner:
         self._held_since = {}            # held height -> clock time it was first held
         self._current = {}               # held height -> the block id the sources must agree on
         self._latest = {}                # held height -> {source: the block id it announced last there}
+        # (source, height) -> what decides whether its next event announces anything (see
+        # `_announces`). Outlives the hold, since a COMMITTED usually arrives after the height was
+        # emitted off its READABLE, so it is bounded like `_yielded`: an evicted entry only makes a
+        # late event count as an announcement, as every event did before.
+        self._kinds = OrderedDict()
+        self._kinds_max = RECENT_HEIGHTS * len(self._sources)
         self._last_sweep = clock()
         # Read from other threads (backlog / take_dropped) while feed runs on the subscription
         # thread; guards only what follows, never an rpc.
@@ -256,11 +281,14 @@ class Aligner:
             # block per source, for the life of the process, and every diff-range scan below walks
             # them. Any other block is a reorg and is taken (see the module doc). If the height is
             # held for a newer block by then, the late one is taken like any other block, and the
-            # hold clears it.
+            # hold clears it. Before any of that, an event that announces nothing new from this
+            # source -- a COMMITTED confirming its READABLE, a READABLE after its COMMITTED -- is
+            # dropped, even when another block's event came in between.
             h = event.block_height
             self._note_seen(table_id, h)
             self._maybe_sweep()      # first, so what nothing will complete makes room under the cap
-            if self._take_block(table_id, h, event.block_id):
+            if (self._announces(table_id, h, event.block_id, kind)
+                    and self._take_block(table_id, h, event.block_id)):
                 # At the cap a new height is not held, but it is still marked and judged first:
                 # with one source (and no requires holding it back) it aligns on the spot, and
                 # dropping it would only make work for the repair.
@@ -307,6 +335,31 @@ class Aligner:
                 for out in self._judge(sorted(candidates)):
                     yield out
         # Tables that were not declared are ignored
+
+    def _announces(self, table_id, h, block_id, kind) -> bool:
+        """False for an event that announces nothing new from this source at `h`: COMMITTED decides,
+        and a READABLE only announces a block new to the height (see the module doc)."""
+        key = (table_id, h)
+        state = self._kinds.get(key)
+        if state is None:
+            state = self._kinds[key] = ([], [])
+            if len(self._kinds) > self._kinds_max:
+                self._kinds.popitem(last=False)
+        # Blocks announced by READABLE still waiting for their COMMITTED, oldest first; blocks
+        # committed there.
+        waiting, committed = state
+        if kind == KIND_READABLE:
+            if block_id in waiting or block_id in committed:
+                return False
+            waiting.append(block_id)
+            return True
+        if block_id not in committed:
+            committed.append(block_id)
+        if block_id in waiting:
+            del waiting[:waiting.index(block_id) + 1]
+            return False
+        waiting.clear()
+        return True
 
     def _take_block(self, table_id, h, block_id) -> bool:
         """Decide whether this source's announcement of `block_id` at `h` is marked; False for a
