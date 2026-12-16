@@ -56,11 +56,18 @@ chain reorganised, possibly back to a block it had before (C -> X -> C). Droppin
 would leave whatever the consumer did for the orphan in place for good (its rows carry the orphan's
 block id, and `_height` already counts the height as done, so no hole repair revisits it).
 - **Only the block yielded last is a repeat.** Its second announcement (the COMMITTED after a
-  READABLE), a re-publish and a reconnect's replay are dropped. A block seen at the height earlier
-  is not a repeat: the chain can switch back to it, and then it is the canonical block again.
-- **The newest announcement wins.** A table's announcements of one kind arrive in the order its
-  blocks were written, and BlockDB keeps the block written last, so the last announcement is the
-  height's block. A stale replay is followed by the later announcements and ends on the same block.
+  READABLE) and a re-publish are dropped. A block seen at the height earlier is not a repeat: the
+  chain can switch back to it, and then it is the canonical block again. (What a reconnect's
+  replay sends again never gets here: listen() leaves it out, see `subscribe._Redelivery`.)
+- **The newest announcement wins.** BlockDB keeps the block committed last, and a table's
+  announcements of one kind are taken to arrive in the order its blocks were committed, so the
+  last announcement is the height's block. A stale replay (a restart's, which this aligner never
+  saw) is followed by the later announcements and ends on the same block. That order is an
+  assumption the SDK cannot check: BlockDB commits, updates its cache and then publishes, on
+  whichever replica wrote the block, so two replicas writing one height can publish their
+  COMMITTEDs out of commit order. The height then ends on the block whose COMMITTED arrived last,
+  not the one committed last; telling them apart takes an order the event does not carry (its
+  created_at is whole seconds, stamped at publish).
 - **COMMITTED decides; a READABLE only announces a block new to the height.** The two kinds are
   not ordered against each other: BlockDB sends a block's READABLE and COMMITTED from two branches
   running in parallel, so either can come first, and the next block's READABLE can come before the
@@ -70,13 +77,13 @@ block id, and `_height` already counts the height as done, so no hole repair rev
   height:
   - A READABLE announces only a block the source has neither announced by READABLE (still waiting
     for its COMMITTED) nor had committed there. Any other one -- after its own COMMITTED,
-    re-published, replayed on reconnect -- is dropped. A switch back to a block committed there
+    re-published, replayed after a restart -- is dropped. A switch back to a block committed there
     before is announced by its COMMITTED instead, one commit later than early read would.
   - A COMMITTED for a block announced by READABLE only confirms it and is dropped. The READABLEs
     announced before that one stop waiting: if their COMMITTED still comes, it announces them.
   - Any other COMMITTED announces its block, as it always did, and the READABLEs still waiting
     stop waiting too: should it be the older write after all, their own COMMITTEDs announce them
-    again, and the height still ends on the block committed last.
+    again, and the height still ends on the block whose COMMITTED arrived last.
   What this cannot tell apart, and leaves on the replaced block: a switch back to a block
   committed there before whose COMMITTED is lost on the way (its READABLE was dropped), and a
   replaced block's COMMITTED re-published after the newest one.

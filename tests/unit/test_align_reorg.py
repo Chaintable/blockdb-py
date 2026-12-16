@@ -8,8 +8,9 @@ again, so the consumer overwrites what it wrote for the orphan. Pins:
     when that block was committed there before, on its COMMITTED rather than its READABLE
   - COMMITTED decides and a READABLE only announces a block new to the height: a late COMMITTED
     after the next block's READABLE, a late or re-published READABLE do not switch the height back
-  - over every order of one source's two kinds (each kind in write order), with a reconnect's
-    replay or a re-published READABLE, the last block emitted is the block committed last
+  - over every order of one source's two kinds (each kind in write order), with a replay from an
+    earlier event or a re-published READABLE, the last block emitted is the one whose COMMITTED
+    came last
   - before emitting, a new block replaces the held one, and every source must announce the new block;
     a source repeating what it announced before the switch does not switch the height back
   - a source's mark counts while its last announcement is the height's block: a slower source's
@@ -140,9 +141,11 @@ def test_a_committed_overtaken_by_a_newer_readable_still_ends_on_the_newest(monk
     assert feed(a, EVENT, CANON) == [(H, CANON)]
 
 
-def test_the_block_committed_last_wins_over_a_later_readable(monkeypatch):
-    # Both READABLEs come first, then ORPHAN commits before CANON does: CANON is the block
-    # committed last, so its COMMITTED announces it although ORPHAN's READABLE came later.
+def test_the_last_committed_wins_over_a_later_readable(monkeypatch):
+    # Both READABLEs come first, then ORPHAN's COMMITTED, then CANON's: CANON's COMMITTED came
+    # last, so it announces CANON although ORPHAN's READABLE came later. Had BlockDB committed
+    # CANON first and two replicas published out of order, the stream would be the same: the SDK
+    # cannot tell, and ends on the last COMMITTED received.
     consensus(monkeypatch)
     a = Aligner([EVENT], [])
     assert feed(a, EVENT, CANON, kind=KIND_READABLE) == [(H, CANON)]
@@ -314,10 +317,11 @@ def test_every_interleaving_ends_on_the_final_block(monkeypatch, capsys):
         capsys.readouterr()                  # the reorg log lines, thousands of them
 
 
-def test_one_source_ends_on_the_block_committed_last(monkeypatch, capsys):
+def test_one_source_ends_on_the_last_committed(monkeypatch, capsys):
     # One source, every mix of blocks with and without a READABLE, every order of the two kinds;
-    # also with a reconnect replaying the stream from an earlier event, and with a READABLE
-    # re-published later. The last block emitted must be the block committed last.
+    # also with a replay of the stream from an earlier event (a restart's, which the aligner never
+    # saw), and with a READABLE re-published later. The last block emitted must be the one whose
+    # COMMITTED came last.
     consensus(monkeypatch)
     for chain in ([ORPHAN, CANON], [ORPHAN, CANON, ORPHAN], [ORPHAN, CANON, OTHER],
                   [ORPHAN, CANON, ORPHAN, CANON]):
