@@ -5,9 +5,11 @@ that second, so every event of the second already delivered comes again. Fed aga
 COMMITTED that arrived after the next block's READABLE reads as a switch back. Pins:
   - a replay of the cursor's second emits nothing again (one source, and with a required table)
   - an event identical to one delivered before the break, but not delivered itself, still counts
+  - an event lost before the break is fed in its place: the rest of that table's replay is fed
   - listen_events() still yields the replay, as delivered
   - a new listen() starts a new alignment, so it is fed the replay
-  - the bookkeeping: matched by count, a little below the cursor, forgotten past it
+  - the bookkeeping never drops an event that was not delivered: each event is expected once,
+    and only what the replay surely sends (delivered at or after its second)
 """
 
 import sys
@@ -18,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 import blockdb._block_table._align as align_module  # noqa: E402
 import blockdb._block_table.subscribe as subscribe_module  # noqa: E402
 from blockdb import Subscribe  # noqa: E402
-from blockdb._block_table.subscribe import REPLAY_SLACK_S, _Redelivery  # noqa: E402
+from blockdb._block_table.subscribe import _Redelivery  # noqa: E402
 from blockdb._grpc_client.blockdb.events import (  # noqa: E402
     BlockData, L2Event, KIND_COMMITTED, KIND_READABLE,
 )
@@ -74,6 +76,17 @@ def test_a_replay_of_the_cursors_second_emits_nothing_again(monkeypatch, capsys)
     assert starts[:2] == [None, S]
 
 
+def test_a_committed_lost_before_the_break_is_fed_in_its_place(monkeypatch, capsys):
+    # ORPHAN's COMMITTED was lost on the live path. The replay sends it between repeats; left
+    # out, CANON's repeated COMMITTED would make ORPHAN's look newer, and the height would end on
+    # the orphan. So from the lost event on, the table's replay is fed as delivered.
+    sub = Subscribe(tables=[TRACE], lookback=0)
+    live = [e for e in REORG if not (e.block.id == ORPHAN and e.kind == KIND_COMMITTED)]
+    connections(monkeypatch, sub, [live, REORG])
+    out = emitted(sub.listen())
+    assert out[-1] == (H, CANON), out
+
+
 def test_an_identical_event_not_delivered_before_the_break_still_counts(monkeypatch, capsys):
     # The chain switches back to ORPHAN within the same second, after the break: its COMMITTED
     # is identical to the one delivered before, but this one was not.
@@ -118,27 +131,44 @@ def test_a_new_listen_is_fed_the_replay(monkeypatch, capsys):
     assert emitted(sub.listen()) == [(H, ORPHAN), (H, CANON), (H + 1, NEXT)]
 
 
-def test_redelivery_is_matched_by_count():
+def test_redelivery_expects_each_event_once():
+    # Dropping an event that was not delivered can leave a height on an orphan for good; feeding
+    # one twice cannot. So an identical event beyond the first is let through.
     r = _Redelivery()
     r.reconnect(None)
     e = (TRACE, ORPHAN, H, KIND_COMMITTED, S)
     assert not r.again(e) and not r.again(e), "delivered twice"
     r.reconnect(S)
-    assert r.again(e) and r.again(e), "both copies are sent again"
-    assert not r.again(e), "a third identical one was not delivered before"
+    assert r.again(e), "the replay sends it again"
+    assert not r.again(e), "an identical one beyond the first gets through"
 
 
-def test_redelivery_covers_a_little_below_the_cursor_and_forgets_past_it():
+def test_redelivery_expects_only_what_the_replay_surely_sends():
     r = _Redelivery()
-    early = (TRACE, ORPHAN, H, KIND_READABLE, S - 5)       # a writer's clock a few seconds behind
-    old = (TRACE, ORPHAN, H - 9, KIND_COMMITTED, S - REPLAY_SLACK_S - 1)
+    at_cursor = (TRACE, CANON, H, KIND_READABLE, S)
+    later = (TRACE, CANON, H, KIND_COMMITTED, S + 1)
+    early = (TRACE, ORPHAN, H, KIND_READABLE, S - 5)       # the replay may or may not send it
     unstamped = (TRACE, CANON, H, KIND_COMMITTED, 0)
-    for e in (early, old, unstamped):
+    for e in (early, at_cursor, later, unstamped):
         assert not r.again(e)
     r.cursor_moved(S)
     r.reconnect(S)
-    assert r.again(early), "replayed after the cursor's second"
-    assert not r.again(old), "forgotten: a replay from S does not send it"
-    assert not r.again(unstamped), "without a created_at it never counts as replayed"
+    assert r.again(at_cursor) and r.again(later), "at or after the replay's second: sent again"
+    assert not r.again(early), "older than the replay's second: fed again rather than risk a drop"
+    assert not r.again(unstamped), "without a created_at it is never expected"
     r.reconnect(None)
-    assert not r.again(early), "no cursor: nothing is replayed"
+    assert not r.again(at_cursor), "no cursor: nothing is replayed"
+
+
+def test_redelivery_stops_dropping_a_table_at_its_first_undelivered_event():
+    r = _Redelivery()
+    first, second = (TRACE, ORPHAN, H, KIND_READABLE, S), (TRACE, CANON, H, KIND_READABLE, S)
+    lost = (TRACE, ORPHAN, H, KIND_COMMITTED, S)
+    other = ("chain.event.eth", CANON, H, KIND_COMMITTED, S)
+    for e in (first, second, other):
+        assert not r.again(e)
+    r.reconnect(S)
+    assert r.again(first)
+    assert not r.again(lost), "not delivered before the break"
+    assert not r.again(second), "the rest of this table's replay is fed as delivered"
+    assert r.again(other), "another table's replay is still left out"

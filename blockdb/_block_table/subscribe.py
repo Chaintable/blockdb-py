@@ -59,7 +59,6 @@ import enum
 import sys
 import threading
 import time
-from collections import Counter
 
 from blockdb._grpc_client import blockdb as _client
 from blockdb._grpc_client.blockdb.events import KIND_COMMITTED, KIND_READABLE
@@ -76,9 +75,6 @@ RECONNECT_LOG_INTERVAL_S = 60   # densest reconnect logging (do not flood when t
 # could no longer connect by the time upstream recovers, making the reconnect pointless. 30min
 # leaves plenty of margin.
 CURSOR_MAX_AGE_S = 30 * 60
-# How far below the reconnect cursor a replayed event's created_at may be (see _Redelivery): the
-# writers' clocks differ by far less, and a minute of delivered events is a few thousand entries.
-REPLAY_SLACK_S = 60
 # While heights keep being dropped at the hold cap, listen() repeats its stderr warning this often
 # (the first one is immediate). Only for callers that do not read backlog() / take_dropped().
 DROP_WARN_S = 10 * 60
@@ -400,46 +396,50 @@ class _Redelivery:
     block's COMMITTED that arrives after the next block's (A READABLE, B READABLE, A COMMITTED, B
     COMMITTED, then all four again) is a switch back to A, and A is emitted after B once more.
 
-    A replayed event is the stored message itself, created_at and all, so each one is matched
-    exactly, by count: an event identical to one already delivered -- a genuine switch back
-    within the same second -- still gets through when it was not delivered before the break.
-    An event without a created_at never counts as replayed.
-
-    The replay is not ordered by created_at: it goes partition by partition, and the writers'
-    clocks differ, so an event a little older than the cursor can follow it in a partition. So
-    what was delivered is kept REPLAY_SLACK_S below the cursor, and what a replay is expected to
-    send again is only reset by the next reconnect. An expected event the replay does not send
-    only matters if an identical one -- same table, block, kind and second -- shows up later.
+    The rule is never to change what the alignment ends on: feeding the replay again, as listen()
+    always did, ends a height on the right block, so only what cannot matter is left out.
+    - Only events delivered at or after the replay's second are expected again. Each of them lies
+      past the replay's first offset, so the replay does send it. A replayed event is the stored
+      message itself, created_at and all, so it is matched exactly; each one is expected once.
+    - A table's events are in one partition, in order (the topic is keyed by table). Its replay is
+      left out only while it repeats what was delivered: from its first event that is not
+      expected -- one lost on the live path, an older one the writers' clocks put after the
+      cursor, a second identical event -- the rest of its replay is fed as delivered. Left out,
+      the repeats around such an event would make it look newer than them: a COMMITTED lost
+      before the break would come back after the next block's and switch the height back.
+    An event without a created_at is never expected.
     """
 
     def __init__(self):
-        self._delivered = Counter()      # event -> times delivered, from REPLAY_SLACK_S below the cursor
-        self._expected = Counter()       # event -> times the current replay will send it again
+        self._delivered = set()          # events delivered at or after the cursor's second
+        self._expected = {}              # table -> its events the current replay sends again
 
     def reconnect(self, start):
         """A new connection replaying from `start` (whole seconds, inclusive; None: no replay)."""
+        self._expected = {}
         if start is None:
             self._delivered.clear()
-            self._expected = Counter()
             return
-        floor = start - REPLAY_SLACK_S
-        self._expected = Counter({e: n for e, n in self._delivered.items() if e[-1] >= floor})
+        for e in self._delivered:
+            if e[-1] >= start:
+                self._expected.setdefault(e[0], set()).add(e)
 
     def again(self, event) -> bool:
         """True for an event the replay is sending again; otherwise it is recorded as delivered.
-        `event` is a tuple whose last item is its created_at."""
-        if self._expected[event] > 0:
-            self._expected[event] -= 1
-            return True
+        `event` is a tuple whose first item is its table and last item its created_at."""
+        expected = self._expected.get(event[0])
+        if expected:
+            if event in expected:
+                expected.discard(event)
+                return True
+            del self._expected[event[0]]     # the rest of this table's replay is fed as delivered
         if event[-1]:
-            self._delivered[event] += 1
+            self._delivered.add(event)
         return False
 
     def cursor_moved(self, cursor):
-        """Forget what a replay from `cursor` no longer sends."""
-        floor = cursor - REPLAY_SLACK_S
-        for e in [e for e in self._delivered if e[-1] < floor]:
-            del self._delivered[e]
+        """Forget what a replay from `cursor` is not expected to send again."""
+        self._delivered = {e for e in self._delivered if e[-1] >= cursor}
 
 
 def _fresh_enough(start):
