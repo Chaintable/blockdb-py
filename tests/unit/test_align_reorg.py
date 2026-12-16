@@ -319,9 +319,8 @@ def test_every_interleaving_ends_on_the_final_block(monkeypatch, capsys):
 
 def test_one_source_ends_on_the_last_committed(monkeypatch, capsys):
     # One source, every mix of blocks with and without a READABLE, every order of the two kinds;
-    # also with a replay of the stream from an earlier event (a restart's, which the aligner never
-    # saw), and with a READABLE re-published later. The last block emitted must be the one whose
-    # COMMITTED came last.
+    # also with a reconnect replaying the stream from an earlier event, and with a READABLE
+    # re-published later. The last block emitted must be the one whose COMMITTED came last.
     consensus(monkeypatch)
     for chain in ([ORPHAN, CANON], [ORPHAN, CANON, ORPHAN], [ORPHAN, CANON, OTHER],
                   [ORPHAN, CANON, ORPHAN, CANON]):

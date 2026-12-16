@@ -231,12 +231,7 @@ class Subscribe:
         # away the entire point of early read -- and it is not needed for safety, because Check B
         # is evaluated against the consensus heights at judge time no matter how a height came to
         # be marked ready.
-        #
-        # What a reconnect's replay sends again is the one thing left out (see `_Redelivery`): the
-        # alignment already had those events, and fed again a block's late COMMITTED would read as
-        # a switch back to it. The tracking belongs to this listen(): a new one starts a new
-        # alignment, which needs the replay.
-        for table_id, event, kind in self._events(drop_redelivered=True):
+        for table_id, event, kind in self.listen_events():
             for aligned in aligner.feed(table_id, event, kind):
                 yield aligned
             if not self._watched:
@@ -287,17 +282,9 @@ class Subscribe:
 
         Unknown kinds are dropped rather than treated as COMMITTED: a future kind will mean
         something we do not implement, and guessing it is a block event would submit work twice.
-
-        A reconnect resumes from the cursor's whole second, so the events of that second (and any
-        READABLE after it) already yielded come again; they are yielded again here, as delivered.
         """
-        yield from self._events(drop_redelivered=False)
-
-    def _events(self, drop_redelivered):
-        """listen_events(); with `drop_redelivered`, minus what a reconnect's replay sends again."""
         start = self._cursor
         table_ids = self._table_ids()
-        redelivery = _Redelivery()
         wait = RECONNECT_MIN_S
         last_log = 0.0
         muted = 0        # reconnects that happened quietly since the last log line (very frequent when the server ends a stream per event)
@@ -308,7 +295,6 @@ class Subscribe:
                 # cursor is what resumes the stream, and replaying the whole window again on every
                 # reconnect would re-deliver blocks the consumer already has.
                 lookback = self.lookback if start is None else None
-                redelivery.reconnect(start)
                 try:
                     for ev in _client.subscribe_l2(table_ids, start,
                                                    self._remember_call, lookback):
@@ -319,17 +305,11 @@ class Subscribe:
                         # would never deliver it, losing that height's watermark refresh. Lagging
                         # the cursor only costs a few replayed events, which dedupe absorbs.
                         if ev.created_at and kind == KIND_COMMITTED:
-                            if ev.created_at != start:
-                                redelivery.cursor_moved(ev.created_at)
                             start = self._cursor = ev.created_at   # resume after the last event
                         wait = RECONNECT_MIN_S      # an event means this connection is fine, reset the backoff
                         if kind == KIND_READABLE and self.readiness is Committed:
                             continue
                         if kind not in (KIND_COMMITTED, KIND_READABLE):
-                            continue
-                        if drop_redelivered and redelivery.again(
-                                (ev.table_id, getattr(ev.block, "id", None),
-                                 getattr(ev.block, "height", None), kind, ev.created_at)):
                             continue
                         yield ev.table_id, WorldStateReadyEvent.from_block_data(ev.block), kind
                     why = "the server ended the subscription stream normally"
@@ -385,61 +365,6 @@ class Subscribe:
         self._call = call
         if self._stop.is_set():   # close() raced with creating a new stream: cancel again so none is left unattended
             self._cancel_call()
-
-
-class _Redelivery:
-    """Which events a reconnect's replay sends again, so listen() does not feed them twice.
-
-    The server replays from the start of the cursor's second (Kafka's offset for that time), and
-    the cursor is a COMMITTED's created_at in whole seconds, so everything delivered from that
-    second on comes again: the second's other events, and the READABLEs after it. Fed again, a
-    block's COMMITTED that arrives after the next block's (A READABLE, B READABLE, A COMMITTED, B
-    COMMITTED, then all four again) is a switch back to A, and A is emitted after B once more.
-
-    The rule is never to change what the alignment ends on: feeding the replay again, as listen()
-    always did, ends a height on the right block, so only what cannot matter is left out.
-    - Only events delivered at or after the replay's second are expected again. Each of them lies
-      past the replay's first offset, so the replay does send it. A replayed event is the stored
-      message itself, created_at and all, so it is matched exactly; each one is expected once.
-    - A table's events are in one partition, in order (the topic is keyed by table). Its replay is
-      left out only while it repeats what was delivered: from its first event that is not
-      expected -- one lost on the live path, an older one the writers' clocks put after the
-      cursor, a second identical event -- the rest of its replay is fed as delivered. Left out,
-      the repeats around such an event would make it look newer than them: a COMMITTED lost
-      before the break would come back after the next block's and switch the height back.
-    An event without a created_at is never expected.
-    """
-
-    def __init__(self):
-        self._delivered = set()          # events delivered at or after the cursor's second
-        self._expected = {}              # table -> its events the current replay sends again
-
-    def reconnect(self, start):
-        """A new connection replaying from `start` (whole seconds, inclusive; None: no replay)."""
-        self._expected = {}
-        if start is None:
-            self._delivered.clear()
-            return
-        for e in self._delivered:
-            if e[-1] >= start:
-                self._expected.setdefault(e[0], set()).add(e)
-
-    def again(self, event) -> bool:
-        """True for an event the replay is sending again; otherwise it is recorded as delivered.
-        `event` is a tuple whose first item is its table and last item its created_at."""
-        expected = self._expected.get(event[0])
-        if expected:
-            if event in expected:
-                expected.discard(event)
-                return True
-            del self._expected[event[0]]     # the rest of this table's replay is fed as delivered
-        if event[-1]:
-            self._delivered.add(event)
-        return False
-
-    def cursor_moved(self, cursor):
-        """Forget what a replay from `cursor` is not expected to send again."""
-        self._delivered = {e for e in self._delivered if e[-1] >= cursor}
 
 
 def _fresh_enough(start):
