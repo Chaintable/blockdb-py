@@ -4,14 +4,20 @@ A repeat is only the block yielded last at a height; any other block is a reorg 
 again, so the consumer overwrites what it wrote for the orphan. Pins:
   - a block new to an already-emitted height is emitted again (one source, and several)
   - only the block yielded last is a repeat (the COMMITTED after a READABLE, a re-publish)
-  - a switch back to a block seen there earlier (C -> X -> C) is emitted again, one source and several
+  - a switch back to a block seen there earlier (C -> X -> C) is emitted again, one source and several;
+    when that block was committed there before, on its COMMITTED rather than its READABLE
+  - COMMITTED decides and a READABLE only announces a block new to the height: a late COMMITTED
+    after the next block's READABLE, a late or re-published READABLE do not switch the height back
+  - over every order of one source's two kinds (each kind in write order), with a replay from an
+    earlier event or a re-published READABLE, the last block emitted is the one whose COMMITTED
+    came last
   - before emitting, a new block replaces the held one, and every source must announce the new block;
     a source repeating what it announced before the switch does not switch the height back
   - a source's mark counts while its last announcement is the height's block: a slower source's
     stale announcement (a late COMMITTED, a restart's replay running behind) only delays the new
     block, it does not lose it; a source that announced the new block can still switch back
   - over every interleaving of two sources' announcements, the last block emitted is the height's
-    final block
+    final block, and no replaced block is emitted after its replacement
   - requires still hold back a re-emitted height
   - a replaced height nothing will complete is still released by the sweep (no leak)
 """
@@ -34,6 +40,7 @@ REG = "price.liquidity_pool.eth"
 H = 26302532
 ORPHAN = "0xc2c6"
 CANON = "0x25b7"
+OTHER = "0x9a1f"
 
 
 def ev(block_id, h=H):
@@ -79,16 +86,82 @@ def test_only_the_block_yielded_last_is_a_repeat(monkeypatch):
 
 def test_a_switch_back_to_an_earlier_block_is_emitted_again(monkeypatch):
     # The chain goes C -> X -> C at one height. The third announcement is the canonical block
-    # again and must reach the consumer, or its rows stay on X.
+    # again and must reach the consumer, or its rows stay on X. C was committed there before, so
+    # its READABLE cannot be told from a late or re-published one: its COMMITTED announces it.
     consensus(monkeypatch)
     a = Aligner([EVENT], [])
     assert feed(a, EVENT, CANON, kind=KIND_READABLE) == [(H, CANON)]
     assert feed(a, EVENT, CANON) == []
     assert feed(a, EVENT, ORPHAN, kind=KIND_READABLE) == [(H, ORPHAN)]
     assert feed(a, EVENT, ORPHAN) == []
-    assert feed(a, EVENT, CANON, kind=KIND_READABLE) == [(H, CANON)], "the switch back is a reorg"
-    assert feed(a, EVENT, CANON) == []
+    assert feed(a, EVENT, CANON, kind=KIND_READABLE) == [], "C was committed here before"
+    assert feed(a, EVENT, CANON) == [(H, CANON)], "the switch back is a reorg"
     assert a._ready[EVENT] == set() and a._blocks[EVENT] == {} and H not in a._current
+
+
+def test_a_late_committed_after_the_next_readable_is_not_a_switch_back(monkeypatch):
+    # The two kinds are not ordered against each other: the next block's READABLE can come before
+    # the previous block's COMMITTED. That COMMITTED only confirms the orphan's READABLE; read as
+    # an announcement it emits the orphan again, after the canonical block.
+    consensus(monkeypatch)
+    a = Aligner([EVENT], [])
+    assert feed(a, EVENT, ORPHAN, kind=KIND_READABLE) == [(H, ORPHAN)]
+    assert feed(a, EVENT, CANON, kind=KIND_READABLE) == [(H, CANON)]
+    assert feed(a, EVENT, ORPHAN) == [], "the orphan's late COMMITTED is not a switch back"
+    assert feed(a, EVENT, CANON) == []
+
+
+def test_a_late_readable_of_a_replaced_block_is_not_a_switch_back(monkeypatch):
+    # A block's READABLE can come after its own COMMITTED, and after the next block's.
+    consensus(monkeypatch)
+    a = Aligner([EVENT], [])
+    assert feed(a, EVENT, ORPHAN) == [(H, ORPHAN)]
+    assert feed(a, EVENT, CANON) == [(H, CANON)]
+    assert feed(a, EVENT, ORPHAN, kind=KIND_READABLE) == [], "the orphan's late READABLE"
+    assert feed(a, EVENT, CANON, kind=KIND_READABLE) == []
+
+
+def test_a_re_published_readable_is_not_a_switch_back(monkeypatch):
+    consensus(monkeypatch)
+    a = Aligner([EVENT], [])
+    assert feed(a, EVENT, ORPHAN, kind=KIND_READABLE) == [(H, ORPHAN)]
+    assert feed(a, EVENT, CANON, kind=KIND_READABLE) == [(H, CANON)]
+    assert feed(a, EVENT, ORPHAN, kind=KIND_READABLE) == [], "the orphan's READABLE again"
+    assert feed(a, EVENT, ORPHAN) == [] and feed(a, EVENT, CANON) == []
+
+
+def test_a_committed_overtaken_by_a_newer_readable_still_ends_on_the_newest(monkeypatch):
+    # ORPHAN is written first with no READABLE (an oversized trace block), CANON second, and
+    # CANON's READABLE comes before ORPHAN's COMMITTED. Nothing tells that COMMITTED from a newer
+    # write, so it is announced; CANON's COMMITTED then announces CANON again.
+    consensus(monkeypatch)
+    a = Aligner([EVENT], [])
+    assert feed(a, EVENT, CANON, kind=KIND_READABLE) == [(H, CANON)]
+    assert feed(a, EVENT, ORPHAN) == [(H, ORPHAN)]
+    assert feed(a, EVENT, CANON) == [(H, CANON)]
+
+
+def test_the_last_committed_wins_over_a_later_readable(monkeypatch):
+    # Both READABLEs come first, then ORPHAN's COMMITTED, then CANON's: CANON's COMMITTED came
+    # last, so it announces CANON although ORPHAN's READABLE came later. Had BlockDB committed
+    # CANON first and two replicas published out of order, the stream would be the same: the SDK
+    # cannot tell, and ends on the last COMMITTED received.
+    consensus(monkeypatch)
+    a = Aligner([EVENT], [])
+    assert feed(a, EVENT, CANON, kind=KIND_READABLE) == [(H, CANON)]
+    assert feed(a, EVENT, ORPHAN, kind=KIND_READABLE) == [(H, ORPHAN)]
+    assert feed(a, EVENT, ORPHAN) == []
+    assert feed(a, EVENT, CANON) == [(H, CANON)]
+
+
+def test_what_decides_an_announcement_stays_bounded(monkeypatch):
+    consensus(monkeypatch)
+    monkeypatch.setattr(align_module, "RECENT_HEIGHTS", 2)
+    a = Aligner([EVENT], [])
+    for h in (H, H + 1, H + 2):
+        feed(a, EVENT, CANON, h=h, kind=KIND_READABLE)
+        feed(a, EVENT, CANON, h=h)
+    assert list(a._kinds) == [(EVENT, H + 1), (EVENT, H + 2)]
 
 
 def test_several_sources_follow_a_switch_back(monkeypatch):
@@ -177,44 +250,97 @@ def test_a_replay_running_ahead_on_one_source_still_emits_the_new_block(monkeypa
     assert feed(a, TRACE, CANON) == [(H, CANON)]
 
 
-def _interleavings(a, b):
-    """Every merge of two announcement sequences that keeps each one's own order."""
+def _merges(a, b):
+    """Every merge of two sequences that keeps each one's own order."""
     n = len(a) + len(b)
     for picks in itertools.combinations(range(n), len(a)):
         picks, i, j, out = set(picks), 0, 0, []
         for k in range(n):
             if k in picks:
-                out.append((EVENT,) + a[i])
+                out.append(a[i])
                 i += 1
             else:
-                out.append((TRACE,) + b[j])
+                out.append(b[j])
                 j += 1
         yield out
 
 
+def _interleavings(a, b):
+    """Every merge of two sources' announcement sequences that keeps each one's own order."""
+    yield from _merges([(EVENT,) + x for x in a], [(TRACE,) + y for y in b])
+
+
+def _source_orders(writes):
+    """Every order one source can announce `writes` ([(block_id, has_readable)], in write order)
+    in: each kind in write order, the two kinds in any order against each other."""
+    readable = [(b, KIND_READABLE) for b, has_readable in writes if has_readable]
+    committed = [(b, KIND_COMMITTED) for b, _ in writes]
+    return list(_merges(readable, committed))
+
+
+def _no_replaced_block_after_its_replacement(out, chain):
+    """The blocks emitted follow the write order (a subsequence of it)."""
+    rest = iter(chain)
+    return all(any(block_id == b for b in rest) for _, block_id in out)
+
+
 def test_every_interleaving_ends_on_the_final_block(monkeypatch, capsys):
-    # Each source announces the height's blocks in the order they were written (both kinds of
-    # each; an oversized trace block only as COMMITTED; a replay only as COMMITTED), and the
-    # sources interleave freely. The consumer keeps whatever it wrote last -- possibly before a
-    # restart, when nothing has been emitted in this process -- so the last block emitted must be
-    # the final one, and something must be emitted.
+    # Each source announces the height's blocks in the order they were written, each kind in
+    # order, the two kinds in any order against each other (an oversized trace block, and a
+    # replay, only as COMMITTED), and the sources interleave freely. The consumer keeps whatever it
+    # wrote last -- possibly before a restart, when nothing has been emitted in this process -- so
+    # the last block emitted must be the final one, and something must be emitted. And a replaced
+    # block is never emitted after its replacement: the consumer may run the two concurrently.
     consensus(monkeypatch)
-    both, committed = (KIND_READABLE, KIND_COMMITTED), (KIND_COMMITTED,)
+    both, committed = True, False
     cases = [(chain, ev_kinds, tr_kinds)
              for chain in ([ORPHAN, CANON], [ORPHAN, CANON, ORPHAN])
              for ev_kinds, tr_kinds in ((both, both), (both, committed), (committed, committed))]
     cases += [([ORPHAN, CANON, ORPHAN, CANON], ev_kinds, tr_kinds)
               for ev_kinds, tr_kinds in ((both, committed), (committed, committed))]
     for chain, ev_kinds, tr_kinds in cases:
-        ev_seq = [(b, k) for b in chain for k in ev_kinds]
-        tr_seq = [(b, k) for b in chain for k in tr_kinds]
-        for order in _interleavings(ev_seq, tr_seq):
-            a = Aligner([EVENT, TRACE], [])
-            out = []
-            for table, block_id, kind in order:
-                out += feed(a, table, block_id, kind=kind)
-            assert out and out[-1] == (H, chain[-1]), (chain, order, out)
+        ev_orders = _source_orders([(b, ev_kinds) for b in chain])
+        tr_orders = _source_orders([(b, tr_kinds) for b in chain])
+        if ev_kinds and tr_kinds and len(chain) > 2:
+            # Every pair of orders here is 370k runs; one source keeps each block's two kinds
+            # together, and the pairs it leaves out are just as easily swapped onto EVENT.
+            tr_orders = [[(b, k) for b in chain for k in (KIND_READABLE, KIND_COMMITTED)]]
+        for ev_seq in ev_orders:
+            for tr_seq in tr_orders:
+                for order in _interleavings(ev_seq, tr_seq):
+                    a = Aligner([EVENT, TRACE], [])
+                    out = []
+                    for table, block_id, kind in order:
+                        out += feed(a, table, block_id, kind=kind)
+                    assert out and out[-1] == (H, chain[-1]), (chain, order, out)
+                    assert _no_replaced_block_after_its_replacement(out, chain), (chain, order, out)
         capsys.readouterr()                  # the reorg log lines, thousands of them
+
+
+def test_one_source_ends_on_the_last_committed(monkeypatch, capsys):
+    # One source, every mix of blocks with and without a READABLE, every order of the two kinds;
+    # also with a reconnect replaying the stream from an earlier event, and with a READABLE
+    # re-published later. The last block emitted must be the one whose COMMITTED came last.
+    consensus(monkeypatch)
+    for chain in ([ORPHAN, CANON], [ORPHAN, CANON, ORPHAN], [ORPHAN, CANON, OTHER],
+                  [ORPHAN, CANON, ORPHAN, CANON]):
+        for has_readable in itertools.product((True, False), repeat=len(chain)):
+            for order in _source_orders(list(zip(chain, has_readable))):
+                streams = [order]
+                streams += [order[:upto] + order[since:]
+                            for upto in range(1, len(order) + 1) for since in range(upto)]
+                streams += [order[:at] + [order[i]] + order[at:]
+                            for i in range(len(order)) if order[i][1] == KIND_READABLE
+                            for at in range(i + 1, len(order) + 1)]
+                for stream in streams:
+                    a = Aligner([EVENT], [])
+                    out = []
+                    for block_id, kind in stream:
+                        out += feed(a, EVENT, block_id, kind=kind)
+                    assert out and out[-1] == (H, chain[-1]), (chain, stream, out)
+                    if all(has_readable) and stream is order:
+                        assert out == [(H, b) for b in chain], (chain, order, out)
+        capsys.readouterr()
 
 
 def test_requires_still_hold_back_a_re_emitted_height(monkeypatch):
