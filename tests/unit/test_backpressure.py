@@ -64,6 +64,7 @@ def test_recognises_each_signal():
     # the queue's shutdown states are not a backlog: the server is going away, waiting is pointless
     FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "async queue is draining"),
     FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "async queue is closed"),
+    FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "time write buffer is draining"),
     # capacity-shaped RESOURCE_EXHAUSTED from a backend, not a rate signal
     FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "all candidates rejected"),
     FakeRpcError(grpc.StatusCode.INVALID_ARGUMENT, "row 0 column id: bad HASH"),
@@ -81,6 +82,13 @@ def test_every_queue_limit_message_counts():
         assert backpressure.classify(queue_full(detail)).name == "server write queue"
 
 
+def test_a_full_time_write_buffer_is_the_same_backlog():
+    """Binary-id time rows are buffered per table instead of queued; full means the same thing."""
+    for detail in ("time write buffer memory limit exceeded",
+                   "time write buffer table memory limit exceeded"):
+        assert backpressure.classify(queue_full(detail)) is backpressure._WRITE_QUEUE_FULL
+
+
 # ---------- retrying ----------
 
 def test_waits_out_a_full_queue(fast):
@@ -94,6 +102,21 @@ def test_waits_out_a_full_queue(fast):
 
     assert backpressure.call("UpsertTimeRows", fn, table_id="price.price.eth") == "written"
     assert len(calls) == 4
+
+
+def test_waits_out_a_full_time_write_buffer(fast):
+    calls = []
+
+    def fn():
+        calls.append(1)
+        if len(calls) < 3:
+            raise queue_full("time write buffer table memory limit exceeded")
+        return "written"
+
+    assert backpressure.call("UpsertTimeRows", fn, table_id="price.price.base") == "written"
+    assert len(calls) == 3
+    # the same per-table gate as the async queue, so every writer of this table slows down
+    assert ("server write queue", "price.price.base") in backpressure._gates
 
 
 def test_the_account_rate_window_is_not_absorbed(fast):
