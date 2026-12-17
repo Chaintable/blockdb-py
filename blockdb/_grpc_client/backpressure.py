@@ -16,8 +16,8 @@ done the work, so a retry is not a second write and not a duplicate job.
        of workers drains it into TiDB. Both are metered in bytes and **per table**, so the limit
        is a backlog signal -- the table is being written faster than it is being flushed.
        Draining takes seconds to minutes, not milliseconds, and the quota is shared by everyone
-       writing that table, not just this instance. A server shutting down answers with the same
-       tag ("... is draining"), which blockDB documents as retriable too.
+       writing that table, not just this instance. A draining queue (8) or a write too large
+       for an empty queue (9) fails immediately.
 
 **Never match on the code alone.** Every code here is shared with failures that are permanent:
 RESOURCE_EXHAUSTED also carries the account's paid rate window ("throttled for <op> on service
@@ -26,10 +26,9 @@ dead slot ("slot not in ALLOCATED state"). Retrying those for minutes would be m
 reporting them, so anything unrecognised propagates on the spot -- including the account's
 window, which is a usage decision and not this module's business.
 
-blockDB tags every error it raises with a BizError (grpc-status-details-bin) and documents that
-tag, not its wording, as what clients branch on; its messages change when its implementation
-does. So blockDB's backlog is recognised by the tag alone. The proxy's own rejections carry no
-tag, which also keeps the account's window out, so its rate limit is still matched on the message.
+Use the BizError in grpc-status-details-bin to identify backlog. Older servers reuse ID 4 for
+shutdown, and some channels omit trailers. Only these legacy cases and the proxy's own untagged
+rate limit need message checks.
 
 ## Why a shared gate and not just a retry loop
 
@@ -64,6 +63,7 @@ import time
 from typing import NamedTuple, Optional, Tuple
 
 import grpc
+from google.protobuf.message import DecodeError
 
 import common_pb2  # noqa: E402  # importable once blockdb._grpc_client has run
 import rpc_status_pb2  # noqa: E402
@@ -129,10 +129,21 @@ _SIGNALS = (_PROXY_RATE_LIMIT, _WRITE_QUEUE_FULL)
 
 
 _STATUS_DETAILS_KEY = "grpc-status-details-bin"
+_LEGACY_SHUTDOWN = {
+    "async queue is draining", "async queue is closed", "time write buffer is draining",
+}
+_LEGACY_OVERLOAD = {
+    "async queue capacity limit exceeded",
+    "async queue memory limit exceeded",
+    "async queue table capacity limit exceeded",
+    "async queue table memory limit exceeded",
+    "time write buffer memory limit exceeded",
+    "time write buffer table memory limit exceeded",
+}
 
 
 def _biz_code(err) -> Optional[int]:
-    """The BizError code blockDB attached to *err*, or None if there is none."""
+    """Business ID, None for no status trailer, or UNSPECIFIED for an unusable one."""
     try:
         metadata = err.trailing_metadata() or ()
     except Exception:  # not a completed call, or a stand-in without trailers
@@ -142,12 +153,16 @@ def _biz_code(err) -> Optional[int]:
             continue
         try:
             status = rpc_status_pb2.RpcStatus.FromString(value)
-        except Exception:
-            return None
-        for detail in status.details:
-            biz = common_pb2.BizError()
-            if detail.Unpack(biz):
-                return biz.code
+            if status.code != err.code().value[0] or status.message != err.details():
+                return common_pb2.BIZ_ERROR_CODE_UNSPECIFIED
+            for detail in status.details:
+                biz = common_pb2.BizError()
+                if detail.Unpack(biz):
+                    return biz.code
+        except (DecodeError, TypeError, ValueError):
+            pass
+        # A malformed or unknown status must never enable a retry by message.
+        return common_pb2.BIZ_ERROR_CODE_UNSPECIFIED
     return None
 
 
@@ -158,8 +173,14 @@ def classify(err) -> Optional[_Signal]:
     details = (err.details() or "").lower()
     biz = _biz_code(err)
     for signal in _SIGNALS:
-        if (err.code() == signal.code and all(m in details for m in signal.markers)
-                and (signal.biz is None or signal.biz == biz)):
+        if err.code() != signal.code:
+            continue
+        if signal.biz is None:
+            if biz is None and all(m in details for m in signal.markers):
+                return signal
+        elif biz == signal.biz and details not in _LEGACY_SHUTDOWN:
+            return signal
+        elif biz is None and details in _LEGACY_OVERLOAD:
             return signal
     return None
 

@@ -24,6 +24,7 @@ import grpc
 
 from blockdb._grpc_client import backpressure as _backpressure
 from blockdb._grpc_client import connection as _connection
+import common_pb2
 
 
 class BlockDBRpcError(grpc.RpcError):
@@ -42,6 +43,11 @@ class BlockDBRpcError(grpc.RpcError):
     def trailing_metadata(self):
         # Carries blockDB's BizError, so a wrapped error is classified like the original.
         return self.cause.trailing_metadata()
+
+    @property
+    def biz_code(self):
+        """Numeric BlockDB business code, or None when the channel omits rich status."""
+        return _backpressure._biz_code(self.cause)
 
     def __str__(self):
         return self.args[0]
@@ -119,14 +125,20 @@ def _explain(api: str, err, count, waited: bool):
     code = err.code()
     details = err.details() or ""
     if code == grpc.StatusCode.RESOURCE_EXHAUSTED:
-        reason = _too_large(api, err, count)
-        if reason:
-            return reason
-        m = _THROTTLED.search(details)
-        if m:
-            return (f"this account has used up its allowance of {m.group(1)} calls on "
-                    f"{m.group(2)} for now. The SDK does not wait this out; call less often, or "
-                    f"retry later.")
+        biz = _backpressure._biz_code(err)
+        if biz == common_pb2.BIZ_ERROR_CODE_WRITE_REQUEST_TOO_LARGE:
+            advice = _SPLIT_ADVICE.get(api, "Reduce the size of this write.")
+            return ("this write cannot fit even in an empty server queue. "
+                    + advice.format(per_call=""))
+        if biz is None:
+            reason = _too_large(api, err, count)
+            if reason:
+                return reason
+            m = _THROTTLED.search(details)
+            if m:
+                return (f"this account has used up its allowance of {m.group(1)} calls on "
+                        f"{m.group(2)} for now. The SDK does not wait this out; call less often, or "
+                        f"retry later.")
     signal = _backpressure.classify(err)
     name = signal.name if signal else None
     if name == _backpressure._PROXY_RATE_LIMIT.name:

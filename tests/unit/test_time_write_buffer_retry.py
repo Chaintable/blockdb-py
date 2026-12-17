@@ -54,8 +54,10 @@ class _TimeWrite(time_pb2_grpc.TimeWriteServiceServicer):
 
 
 @pytest.fixture
-def server(monkeypatch):
-    sock = os.path.join(tempfile.mkdtemp(), "p.sock")
+def server(monkeypatch, request):
+    directory = tempfile.TemporaryDirectory()
+    request.addfinalizer(directory.cleanup)
+    sock = os.path.join(directory.name, "p.sock")
     srv = grpc.server(futures.ThreadPoolExecutor(4))
     write = _TimeWrite()
     time_pb2_grpc.add_TimeWriteServiceServicer_to_server(write, srv)
@@ -67,7 +69,7 @@ def server(monkeypatch):
     yield write
     backpressure._reset_gates()
     connection.set_channel_factory(None)
-    srv.stop(0)
+    srv.stop(0).wait()
 
 
 ROWS = [{"id": "0x4200000000000000000000000000000000000006", "value": 1.5}]
@@ -83,13 +85,46 @@ def test_write_waits_out_a_full_table_buffer(server):
     assert all(r.table_id == "price.price.base" for r in server.requests)
 
 
-def test_write_waits_out_a_draining_server(server):
-    """blockDB tags a shutting-down buffer the same way and documents it as retriable."""
-    server.rejections = [("time write buffer is draining", OVERLOAD)]
+@pytest.mark.parametrize("failure", [("backlog", 4), ("time write buffer memory limit exceeded", None)])
+def test_overload_retries_with_changed_wording_or_a_legacy_channel(server, failure):
+    server.rejections = [failure]
 
     TimeTable("price.price.base").write(ROWS, TIME_AT)
 
     assert len(server.requests) == 2
+    assert server.requests[0] == server.requests[1]
+
+
+@pytest.mark.parametrize("biz_code", [8, 9, 1234])
+def test_non_retryable_id_overrides_legacy_message(server, biz_code):
+    message = "time write buffer table memory limit exceeded"
+    server.rejections = [(message, biz_code)]
+
+    with pytest.raises(BlockDBRpcError) as info:
+        TimeTable("price.price.base").write(ROWS, TIME_AT)
+
+    assert len(server.requests) == 1
+    assert not backpressure._gates
+    assert info.value.code() == grpc.StatusCode.RESOURCE_EXHAUSTED
+    assert info.value.biz_code == biz_code
+    assert info.value.details() == message
+    assert "wait budget" not in str(info.value)
+    if biz_code == 9:
+        assert "split rows" in str(info.value)
+
+
+@pytest.mark.parametrize("message", [
+    "async queue is draining", "async queue is closed", "time write buffer is draining",
+])
+def test_legacy_shutdown_with_overload_id_is_reported_at_once(server, message):
+    server.rejections = [(message, 4)]
+
+    with pytest.raises(BlockDBRpcError) as info:
+        TimeTable("price.price.base").write(ROWS, TIME_AT)
+
+    assert len(server.requests) == 1
+    assert info.value.biz_code == 4
+    assert info.value.details() == message
 
 
 def test_the_account_window_is_reported_at_once(server):
@@ -100,15 +135,18 @@ def test_the_account_window_is_reported_at_once(server):
         TimeTable("price.price.base").write(ROWS, TIME_AT)
 
     assert info.value.code() == grpc.StatusCode.RESOURCE_EXHAUSTED
+    assert info.value.biz_code is None
     assert len(server.requests) == 1
 
 
-def test_a_buffer_that_stays_full_explains_the_budget(server, monkeypatch):
+@pytest.mark.parametrize("biz_code", [None, OVERLOAD])
+def test_a_buffer_that_stays_full_explains_the_budget(server, monkeypatch, biz_code):
     monkeypatch.setenv("BLOCKDB_WRITE_QUEUE_WAIT_S", "0.3")
-    server.rejections = [("time write buffer table memory limit exceeded", OVERLOAD)] * 1000
+    server.rejections = [("time write buffer table memory limit exceeded", biz_code)] * 1000
 
     with pytest.raises(BlockDBRpcError) as info:
         TimeTable("price.price.base").write(ROWS, TIME_AT)
 
+    assert info.value.biz_code == biz_code
     assert "write queue for this table stayed full" in str(info.value)
     assert "BLOCKDB_WRITE_QUEUE_WAIT_S" in str(info.value)
