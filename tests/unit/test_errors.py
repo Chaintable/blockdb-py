@@ -1,23 +1,36 @@
 """_errors: a failed RPC names the API and table, says what to do, and keeps its status."""
 import grpc
 import pytest
+from google.protobuf import any_pb2
 
 from blockdb import EventTable, NormalTable, StateTable, TimeTable
 from blockdb._errors import BlockDBRpcError
 from blockdb._grpc_client import blockdb as client
 from blockdb._grpc_client import backpressure
 
+import common_pb2  # noqa: E402  # importable once blockdb._grpc_client has run
+import rpc_status_pb2  # noqa: E402
+
 
 class FakeRpcError(grpc.RpcError):
-    def __init__(self, code, details):
+    def __init__(self, code, details, biz=None):
         self._code = code
         self._details = details
+        self._trailer = ()
+        if biz is not None:
+            detail = any_pb2.Any()
+            detail.Pack(common_pb2.BizError(code=biz))
+            status = rpc_status_pb2.RpcStatus(code=code.value[0], message=details, details=[detail])
+            self._trailer = (("grpc-status-details-bin", status.SerializeToString()),)
 
     def code(self):
         return self._code
 
     def details(self):
         return self._details
+
+    def trailing_metadata(self):
+        return self._trailer
 
 
 # The exact texts, as measured: the proxy (Go) refusing a request, and this process's own channel
@@ -168,8 +181,13 @@ def test_rate_limit_without_waiting_does_not_claim_a_wait(monkeypatch):
     assert "WAIT_S" not in str(err)
 
 
+def queue_overload(details):
+    return FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, details,
+                        biz=common_pb2.BIZ_ERROR_CODE_QUEUE_OVERLOAD)
+
+
 def test_write_queue_full_after_waiting(monkeypatch):
-    failing(monkeypatch, "upsert_rows", exhausted("async queue table memory limit exceeded"))
+    failing(monkeypatch, "upsert_rows", queue_overload("async queue table memory limit exceeded"))
 
     err = raised(lambda: NormalTable("t").write([{"id": 1}]))
 
@@ -185,6 +203,24 @@ def test_deadline(monkeypatch):
     err = raised(lambda: EventTable("t").get_consensus_height())
 
     assert str(err).startswith("EventTable.get_consensus_height on t failed: no answer within 30s")
+
+
+def test_time_write_buffer_full_after_waiting(monkeypatch):
+    failing(monkeypatch, "upsert_time_rows",
+            queue_overload("time write buffer table memory limit exceeded"))
+
+    err = raised(lambda: TimeTable("t").write([{"id": "a", "value": 1}], "2026-10-09T07:00:00Z"))
+
+    assert "write queue for this table stayed full" in str(err)
+    assert "BLOCKDB_WRITE_QUEUE_WAIT_S" in str(err)
+
+
+def test_a_wrapped_error_keeps_blockdbs_tag(monkeypatch):
+    failing(monkeypatch, "upsert_rows", queue_overload("async queue table memory limit exceeded"))
+
+    err = raised(lambda: NormalTable("t").write([{"id": 1}]))
+
+    assert backpressure.classify(err) is backpressure._WRITE_QUEUE_FULL
 
 
 def test_backpressure_still_recognises_a_wrapped_error(monkeypatch):
