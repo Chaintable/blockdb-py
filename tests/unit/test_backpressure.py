@@ -7,14 +7,29 @@ import time
 
 import grpc
 import pytest
+from google.protobuf import any_pb2
 
 from blockdb._grpc_client import backpressure
 
+import common_pb2  # noqa: E402  # importable once blockdb._grpc_client has run
+import rpc_status_pb2  # noqa: E402
+
+QUEUE_OVERLOAD = common_pb2.BIZ_ERROR_CODE_QUEUE_OVERLOAD
+
+
+def biz_trailer(code, biz, details):
+    """The grpc-status-details-bin trailer blockDB sends: a google.rpc.Status holding a BizError."""
+    detail = any_pb2.Any()
+    detail.Pack(common_pb2.BizError(code=biz))
+    status = rpc_status_pb2.RpcStatus(code=code.value[0], message=details, details=[detail])
+    return (("grpc-status-details-bin", status.SerializeToString()),)
+
 
 class FakeRpcError(grpc.RpcError):
-    def __init__(self, code, details):
+    def __init__(self, code, details, biz=None):
         self._code = code
         self._details = details
+        self._trailer = biz_trailer(code, biz, details) if biz is not None else ()
 
     def code(self):
         return self._code
@@ -22,13 +37,16 @@ class FakeRpcError(grpc.RpcError):
     def details(self):
         return self._details
 
+    def trailing_metadata(self):
+        return self._trailer
+
 
 def rate_limited():
     return FakeRpcError(grpc.StatusCode.FAILED_PRECONDITION, "rate limit exceeded")
 
 
 def queue_full(detail="async queue table memory limit exceeded"):
-    return FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, detail)
+    return FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, detail, biz=QUEUE_OVERLOAD)
 
 
 
@@ -61,10 +79,11 @@ def test_recognises_each_signal():
     # visible to the caller instead of being absorbed as pacing
     FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED,
                  "throttled for write operation on service blockdb_write"),
-    # the queue's shutdown states are not a backlog: the server is going away, waiting is pointless
-    FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "async queue is draining"),
-    FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "async queue is closed"),
-    FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "time write buffer is draining"),
+    # the wording alone no longer decides: without blockDB's tag this is not its backlog
+    FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "async queue table memory limit exceeded"),
+    # blockDB's other tags are real errors
+    FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "too big",
+                 biz=common_pb2.BIZ_ERROR_CODE_INVALID_ARGUMENT),
     # capacity-shaped RESOURCE_EXHAUSTED from a backend, not a rate signal
     FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "all candidates rejected"),
     FakeRpcError(grpc.StatusCode.INVALID_ARGUMENT, "row 0 column id: bad HASH"),
@@ -74,19 +93,48 @@ def test_leaves_everything_else_alone(err):
     assert backpressure.classify(err) is None
 
 
-def test_every_queue_limit_message_counts():
-    for detail in ("async queue capacity limit exceeded",
-                   "async queue memory limit exceeded",
-                   "async queue table capacity limit exceeded",
-                   "async queue table memory limit exceeded"):
-        assert backpressure.classify(queue_full(detail)).name == "server write queue"
+@pytest.mark.parametrize("detail", [
+    "async queue capacity limit exceeded",
+    "async queue memory limit exceeded",
+    "async queue table capacity limit exceeded",
+    "async queue table memory limit exceeded",
+    # binary-id time rows go to the time write buffer instead of the async queue
+    "time write buffer memory limit exceeded",
+    "time write buffer table memory limit exceeded",
+    # a server shutting down, which blockDB documents as retriable too
+    "async queue is draining",
+    "async queue is closed",
+    "time write buffer is draining",
+    # whatever blockDB says next time, the tag is what counts
+    "some backlog blockdb has not named yet",
+])
+def test_every_queue_overload_counts_whatever_it_says(detail):
+    assert backpressure.classify(queue_full(detail)) is backpressure._WRITE_QUEUE_FULL
 
 
-def test_a_full_time_write_buffer_is_the_same_backlog():
-    """Binary-id time rows are buffered per table instead of queued; full means the same thing."""
-    for detail in ("time write buffer memory limit exceeded",
-                   "time write buffer table memory limit exceeded"):
-        assert backpressure.classify(queue_full(detail)) is backpressure._WRITE_QUEUE_FULL
+def test_reads_the_tag_exactly_as_blockdb_sends_it():
+    """The trailer of a real blockDB error, captured through the proxy (INVALID_ARGUMENT)."""
+    captured = (b"\x08\x03\x12\x12invalid read query\x1a-\n'type.googleapis.com/blockdb.v1.BizError"
+                b"\x12\x02\x08\x01")
+    err = FakeRpcError(grpc.StatusCode.INVALID_ARGUMENT, "invalid read query")
+    err._trailer = (("grpc-status-details-bin", captured),)
+    assert backpressure._biz_code(err) == common_pb2.BIZ_ERROR_CODE_INVALID_ARGUMENT
+
+
+def test_a_missing_or_broken_trailer_is_no_tag():
+    class NoTrailers(grpc.RpcError):
+        def code(self):
+            return grpc.StatusCode.RESOURCE_EXHAUSTED
+
+        def details(self):
+            return "async queue table memory limit exceeded"
+
+    assert backpressure._biz_code(NoTrailers()) is None
+    assert backpressure.classify(NoTrailers()) is None
+
+    broken = FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "x")
+    broken._trailer = (("grpc-status-details-bin", b"\xff\xff\xff"),)
+    assert backpressure._biz_code(broken) is None
 
 
 # ---------- retrying ----------

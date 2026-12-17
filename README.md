@@ -401,7 +401,7 @@ rows = [events.get(i) for i in ids]
 | 谁拦的 | 长什么样 | 多久放开 | 等待上限（env） |
 |---|---|---|---|
 | **proxy 每秒名额**：每个 instance 每秒 100 次批量调用 | `FAILED_PRECONDITION: rate limit exceeded` | 10 毫秒 | `BLOCKDB_RATE_LIMIT_WAIT_S`（默认 300 秒） |
-| **服务端写队列积压**：这张表的异步写队列满了 | `RESOURCE_EXHAUSTED: async queue ... limit exceeded`，时间表还可能是 `RESOURCE_EXHAUSTED: time write buffer ... limit exceeded` | 几秒到几分钟 | `BLOCKDB_WRITE_QUEUE_WAIT_S`（默认 600 秒） |
+| **服务端写队列积压**：这张表在服务端的写缓冲满了（异步写队列，或时间表的写缓冲），也包括服务端正在重启 | `RESOURCE_EXHAUSTED`，带 blockDB 的 `QUEUE_OVERLOAD` 错误码；文字如 `async queue ... limit exceeded`、`time write buffer ... limit exceeded`，SDK 只认错误码不看文字 | 几秒到几分钟 | `BLOCKDB_WRITE_QUEUE_WAIT_S`（默认 600 秒） |
 
 设 `0` = 一直等。**等过了上限还没放开，就原样抛出上面那个错误**（错误码不变，你原来 `except` 的写法照旧生效）——那种情况已经不是"慢一点"，多半是服务端真卡住了，报出来比干等着强。等超过 5 秒会往 stderr 打一行提示，免得看起来像卡死。
 

@@ -17,8 +17,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from google.protobuf import any_pb2  # noqa: E402
+
 import blockdb._grpc_client  # noqa: E402,F401
 import common_pb2  # noqa: E402
+import rpc_status_pb2  # noqa: E402
 import table_pb2  # noqa: E402
 import table_pb2_grpc  # noqa: E402
 
@@ -48,8 +51,16 @@ class _Write(table_pb2_grpc.TableWriteServiceServicer):
     def UpsertRows(self, request, context):
         self.calls += 1
         if self.calls == 1:
+            # blockDB tags its backlog with a BizError in the status details trailer
+            detail = any_pb2.Any()
+            detail.Pack(common_pb2.BizError(code=common_pb2.BIZ_ERROR_CODE_QUEUE_OVERLOAD))
+            status = rpc_status_pb2.RpcStatus(code=grpc.StatusCode.RESOURCE_EXHAUSTED.value[0],
+                                              message="async queue table memory limit exceeded",
+                                              details=[detail])
+            context.set_trailing_metadata(
+                (("grpc-status-details-bin", status.SerializeToString()),))
             context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED,
-                          "async queue for table t: limit exceeded")
+                          "async queue table memory limit exceeded")
         return table_pb2.UpsertRowsResponse(result=common_pb2.WriteResult(job_id="j1"))
 
 
