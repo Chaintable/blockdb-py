@@ -29,6 +29,8 @@ message Chain {
   string trace_tid = 4;
   string event_tid = 5;
   ChainState state = 6;
+  // Positive EVM network number for Leafage. Zero means no route is configured.
+  int64 evm_chain_id = 7;
 }
 
 message GetChainRequest {

@@ -38,6 +38,7 @@ def stub(monkeypatch):
 
 
 def test_get_chain_returns_tables_and_state(stub):
+    stub.chains[0].evm_chain_id = 11297108109
     got = client.get_chain("eth")
     assert stub.requests[0].chain_id == "eth"
     assert got == {
@@ -47,11 +48,14 @@ def test_get_chain_returns_tables_and_state(stub):
         "trace_tid": "chain.trace.eth",
         "event_tid": "chain.event.eth",
         "state": "ready",
+        "evm_chain_id": 11297108109,
     }
 
 
 def test_list_chains_without_state_sends_no_filter(stub):
+    stub.chains[1].evm_chain_id = 10
     got = client.list_chains()
+    assert [c["evm_chain_id"] for c in got] == [0, 10]
     assert not stub.requests[0].HasField("state")
     assert [(c["id"], c["state"]) for c in got] == [("eth", "ready"), ("op", "building")]
 

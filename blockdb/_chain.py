@@ -21,8 +21,9 @@ def list_chains(state="ready") -> list:
     """The registered chains ordered by id, one dict each:
 
         {"id": "eth", "block_tid": "chain.block.eth", "tx_tid": "chain.tx.eth",
-         "trace_tid": "chain.trace.eth", "event_tid": "chain.event.eth", "state": "ready"}
+         "trace_tid": "chain.trace.eth", "event_tid": "chain.event.eth", "state": "ready", "evm_chain_id": 1}
 
+    evm_chain_id is the numeric EVM network ID. Zero means unconfigured or an older server.
     state: "ready" (the default) lists the chains in service; "building" the ones whose tables are
     still being set up; "deprecated" retired ones; None every chain whatever its state.
     """
