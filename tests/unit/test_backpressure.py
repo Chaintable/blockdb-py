@@ -79,8 +79,8 @@ def test_recognises_each_signal():
     # visible to the caller instead of being absorbed as pacing
     FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED,
                  "throttled for write operation on service blockdb_write"),
-    # the wording alone no longer decides: without blockDB's tag this is not its backlog
-    FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "async queue table memory limit exceeded"),
+    # Only exact legacy backlog messages are trusted without a trailer.
+    FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "other async queue table memory limit exceeded"),
     # blockDB's other tags are real errors
     FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "too big",
                  biz=common_pb2.BIZ_ERROR_CODE_INVALID_ARGUMENT),
@@ -101,15 +101,11 @@ def test_leaves_everything_else_alone(err):
     # binary-id time rows go to the time write buffer instead of the async queue
     "time write buffer memory limit exceeded",
     "time write buffer table memory limit exceeded",
-    # a server shutting down, which blockDB documents as retriable too
-    "async queue is draining",
-    "async queue is closed",
-    "time write buffer is draining",
-    # whatever blockDB says next time, the tag is what counts
-    "some backlog blockdb has not named yet",
 ])
-def test_every_queue_overload_counts_whatever_it_says(detail):
+def test_legacy_backlog_with_or_without_trailers(detail):
     assert backpressure.classify(queue_full(detail)) is backpressure._WRITE_QUEUE_FULL
+    untagged = FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, detail)
+    assert backpressure.classify(untagged) is backpressure._WRITE_QUEUE_FULL
 
 
 def test_reads_the_tag_exactly_as_blockdb_sends_it():
@@ -121,7 +117,7 @@ def test_reads_the_tag_exactly_as_blockdb_sends_it():
     assert backpressure._biz_code(err) == common_pb2.BIZ_ERROR_CODE_INVALID_ARGUMENT
 
 
-def test_a_missing_or_broken_trailer_is_no_tag():
+def test_legacy_channel_without_trailer_support():
     class NoTrailers(grpc.RpcError):
         def code(self):
             return grpc.StatusCode.RESOURCE_EXHAUSTED
@@ -130,11 +126,25 @@ def test_a_missing_or_broken_trailer_is_no_tag():
             return "async queue table memory limit exceeded"
 
     assert backpressure._biz_code(NoTrailers()) is None
-    assert backpressure.classify(NoTrailers()) is None
+    assert backpressure.classify(NoTrailers()) is backpressure._WRITE_QUEUE_FULL
 
-    broken = FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "x")
-    broken._trailer = (("grpc-status-details-bin", b"\xff\xff\xff"),)
-    assert backpressure._biz_code(broken) is None
+
+def test_invalid_status_does_not_fall_back_to_the_message():
+    err = queue_full()
+    status = rpc_status_pb2.RpcStatus(code=err.code().value[0], message=err.details())
+    status.details.add().Pack(common_pb2.WriteResult())
+    err._trailer = (("grpc-status-details-bin", status.SerializeToString()),)
+    assert backpressure.classify(err) is None
+    status.details.add().Pack(common_pb2.BizError(code=4))
+    err._trailer = (("grpc-status-details-bin", status.SerializeToString()),)
+    assert backpressure.classify(err) is backpressure._WRITE_QUEUE_FULL
+    status.details[1].value = b"\xff"
+    err._trailer = (("grpc-status-details-bin", status.SerializeToString()),)
+    assert backpressure.classify(err) is None
+    err._trailer = biz_trailer(grpc.StatusCode.INVALID_ARGUMENT, 4, err.details())
+    assert backpressure.classify(err) is None
+    err._trailer = (("grpc-status-details-bin", b"\xff\xff\xff"),)
+    assert backpressure.classify(err) is None
 
 
 # ---------- retrying ----------
