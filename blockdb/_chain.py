@@ -13,7 +13,7 @@ The registry is maintained by BlockDB and read on every call; nothing is cached 
 
 import grpc
 
-from blockdb._errors import BlockDBRpcError, _wrap
+from blockdb._errors import BlockDBRpcError, _rpc_error, _wrap
 from blockdb._grpc_client import blockdb as _client
 
 
@@ -44,7 +44,7 @@ def get_chain(chain_id: str) -> dict:
         raise
     except grpc.RpcError as err:
         if err.code() == grpc.StatusCode.NOT_FOUND:
-            raise BlockDBRpcError(
+            raise _rpc_error(
                 f"{api} failed: BlockDB has not registered this chain; list_chains(None) lists "
                 f"every registered chain [NOT_FOUND: {err.details() or ''}]", err) from err
         raise _wrap(api, None, err) from err

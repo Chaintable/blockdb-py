@@ -18,13 +18,13 @@ behaves exactly as before; the original stays reachable as `__cause__`.
 """
 
 import functools
-import os
 import re
 
 import grpc
 
 from blockdb._grpc_client import backpressure as _backpressure
 from blockdb._grpc_client import connection as _connection
+from blockdb.transport import ForwardedRpcError
 import common_pb2
 
 
@@ -52,6 +52,15 @@ class BlockDBRpcError(grpc.RpcError):
 
     def __str__(self):
         return self.args[0]
+
+
+class _ForwardedBlockDBRpcError(BlockDBRpcError, RuntimeError):
+    """Preserve existing RuntimeError handlers for calls made through a host."""
+
+
+def _rpc_error(message, cause):
+    error_type = _ForwardedBlockDBRpcError if isinstance(cause, ForwardedRpcError) else BlockDBRpcError
+    return error_type(message, cause)
 
 
 # "larger than max (A vs. B)": A is the message, B the limit of whoever refused it. Go servers (the
@@ -115,6 +124,9 @@ def _too_large(api: str, err, count):
         return (f"the answer is {_mb(size)}, over the {_mb(limit)} this client accepts in one "
                 f"message. Ask for less per call: fewer ids, a filter or a smaller limit, or "
                 f"scan_iter() for a large read.")
+    # A host and a server may use the same gRPC receive-limit message.
+    if isinstance(err, ForwardedRpcError):
+        return None
     advice = _SPLIT_ADVICE.get(api, _GENERIC_SPLIT)
     per_call = f" of at most ~{_per_call(count, size, limit)} {noun} each" if count else ""
     return (f"the request is {_mb(size)}{what}, over the {_mb(limit)} one call can carry. "
@@ -125,6 +137,7 @@ def _explain(api: str, err, count, waited: bool):
     """The plain-words reason and remedy for *err*, or None when there is nothing to add."""
     code = err.code()
     details = err.details() or ""
+    forwarded = isinstance(err, ForwardedRpcError)
     if code == grpc.StatusCode.RESOURCE_EXHAUSTED:
         biz = _backpressure._biz_code(err)
         if biz == common_pb2.BIZ_ERROR_CODE_WRITE_REQUEST_TOO_LARGE:
@@ -140,26 +153,23 @@ def _explain(api: str, err, count, waited: bool):
                 return (f"this account has used up its allowance of {m.group(1)} calls on "
                         f"{m.group(2)} for now. The SDK does not wait this out; call less often, or "
                         f"retry later.")
-    # The executor substitutes the transport, bypassing both backpressure.call
-    # and the SDK's default RPC deadline.
-    in_executor = os.environ.get("BLOCKX_EXECUTOR_RUNTIME") == "1"
     signal = _backpressure.classify(err)
     name = signal.name if signal else None
     if name == _backpressure._PROXY_RATE_LIMIT.name:
         reason = "the proxy allows each API 100 calls per second per instance and turned this one away"
-        if waited and not in_executor:
+        if waited and not forwarded:
             reason += (f"; the SDK retried until its wait budget ran out ({signal.budget_env}, "
                        f"default {signal.default_budget_s:.0f}s, 0 = wait forever)")
         return reason + ". Make fewer, larger calls (get_many over get) or use fewer threads."
     if name == _backpressure._WRITE_QUEUE_FULL.name:
-        if in_executor:
+        if forwarded:
             return "the server's write queue for this table is full."
         return ("the server's write queue for this table stayed full until the SDK's wait budget "
                 f"ran out ({signal.budget_env}, default {signal.default_budget_s:.0f}s, 0 = wait "
                 "forever). Nothing was written. Write this table from fewer threads at once; "
                 "for a backfill or bulk load (not live writes), batch_write() does not go "
                 "through this queue.")
-    if code == grpc.StatusCode.DEADLINE_EXCEEDED and not in_executor:
+    if code == grpc.StatusCode.DEADLINE_EXCEEDED and not forwarded:
         timeout = _connection._rpc_timeout()
         limit = f"{timeout:.0f}s" if timeout else "the deadline"
         return (f"no answer within {limit} ({_connection._RPC_TIMEOUT_ENV}, default "
@@ -174,8 +184,8 @@ def _wrap(api: str, table, err, count=None, waited: bool = False) -> BlockDBRpcE
     where = f"{api} on {table}" if table else api
     reason = _explain(api, err, count, waited)
     if reason:
-        return BlockDBRpcError(f"{where} failed: {reason} [{status}]", err)
-    return BlockDBRpcError(f"{where} failed: {status}", err)
+        return _rpc_error(f"{where} failed: {reason} [{status}]", err)
+    return _rpc_error(f"{where} failed: {status}", err)
 
 
 def _table_of(obj):
