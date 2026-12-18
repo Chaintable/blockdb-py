@@ -403,7 +403,7 @@ rows = [events.get(i) for i in ids]
 | **proxy 每秒名额**：每个 instance 每秒 100 次批量调用 | `FAILED_PRECONDITION: rate limit exceeded` | 10 毫秒 | `BLOCKDB_RATE_LIMIT_WAIT_S`（默认 300 秒） |
 | **服务端写队列或时间表写缓冲区积压** | `RESOURCE_EXHAUSTED`，业务码 `4`（`QUEUE_OVERLOAD`） | 几秒到几分钟 | `BLOCKDB_WRITE_QUEUE_WAIT_S`（默认 600 秒） |
 
-捕获 `grpc.RpcError` 后，`err.code()` 仍然返回 gRPC 状态，`getattr(err, "biz_code", None)` 可读取 SDK 包装的数字业务码。队列正在排空或已关闭（`8`）和单次写入超过空队列上限（`9`）都会立即报错。遇到 `9` 时，普通表和时间表可缩小每批行数，事件表和状态表需要保留完整区块，不能把同一区块拆成多次写入。
+队列正在排空或已关闭（`8`）和单次写入超过空队列上限（`9`）都会立即报错。遇到 `9` 时，普通表和时间表可缩小每批行数，事件表和状态表需要保留完整区块，不能把同一区块拆成多次写入。
 
 旧服务器的业务码 `4` 也可能表示停机，SDK 会排除已知的停机消息。如果通道没有传回结构化状态，SDK 仍识别旧版的 `async queue ... limit exceeded` 和 `time write buffer ... limit exceeded`。旧服务器无法单独标识超大请求，SDK 可能会等到重试超时。
 

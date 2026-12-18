@@ -3,11 +3,10 @@ import grpc
 import pytest
 from google.protobuf import any_pb2
 
-from blockdb import EventTable, NormalTable, StateTable, TimeTable, get_chain
+from blockdb import EventTable, NormalTable, StateTable, TimeTable
 from blockdb._errors import BlockDBRpcError
 from blockdb._grpc_client import blockdb as client
 from blockdb._grpc_client import backpressure
-from blockdb.transport import ForwardedRpcError
 
 import common_pb2  # noqa: E402  # importable once blockdb._grpc_client has run
 import rpc_status_pb2  # noqa: E402
@@ -82,7 +81,6 @@ def test_status_is_unchanged_for_callers_that_match_on_it(monkeypatch):
     err = raised(lambda: TimeTable("t").write([{"id": "a", "value": 1}], "2026-10-09T07:00:00Z"))
 
     assert isinstance(err, grpc.RpcError)
-    assert not isinstance(err, RuntimeError)
     assert err.code() == grpc.StatusCode.RESOURCE_EXHAUSTED
     assert err.details() == REQUEST_TOO_LARGE
     assert err.__cause__ is original
@@ -181,53 +179,6 @@ def test_rate_limit_without_waiting_does_not_claim_a_wait(monkeypatch):
 
     assert str(err).startswith("NormalTable.query on t failed: the proxy allows each API 100")
     assert "WAIT_S" not in str(err)
-
-
-@pytest.mark.parametrize("code, details, biz", [
-    (grpc.StatusCode.FAILED_PRECONDITION, "rate limit exceeded", None),
-    (grpc.StatusCode.DEADLINE_EXCEEDED, "upstream deadline", None),
-    (grpc.StatusCode.RESOURCE_EXHAUSTED, "busy", common_pb2.BIZ_ERROR_CODE_QUEUE_OVERLOAD),
-    (grpc.StatusCode.RESOURCE_EXHAUSTED, REQUEST_TOO_LARGE, None),
-    (grpc.StatusCode.RESOURCE_EXHAUSTED, ANSWER_TOO_LARGE, None),
-    (grpc.StatusCode.INTERNAL, "unexpected\x00错误", 1234),
-])
-def test_forwarded_status_preserves_the_rpc_without_guessing_transport_limits(monkeypatch, code, details, biz):
-    status = rpc_status_pb2.RpcStatus(code=code.value[0], message=details)
-    if biz is not None:
-        status.details.add().Pack(common_pb2.BizError(code=biz))
-    raw = status.SerializeToString()
-    original = ForwardedRpcError.from_status(raw)
-    failing(monkeypatch, "batch_get_rows", original)
-
-    err = raised(lambda: NormalTable("t").get_many(["a"]))
-
-    assert f"{code.name}: {details}" in str(err)
-    assert "wait budget" not in str(err) and "no answer within" not in str(err)
-    assert "BLOCKDB_" not in str(err) and "the request is" not in str(err)
-    if biz == common_pb2.BIZ_ERROR_CODE_QUEUE_OVERLOAD:
-        assert "write queue" in str(err)
-    if details == ANSWER_TOO_LARGE:
-        assert "the answer is" in str(err)
-    assert isinstance(err, RuntimeError)
-    metadata = (("grpc-status-details-bin", raw),) if biz is not None else ()
-    assert err.trailing_metadata() == metadata
-    assert (err.code(), err.details(), err.biz_code) == (code, details, biz)
-    assert err.__cause__ is original
-
-
-def test_forwarded_chain_not_found_keeps_the_registry_hint(monkeypatch):
-    status = rpc_status_pb2.RpcStatus(code=grpc.StatusCode.NOT_FOUND.value[0], message="missing")
-    failing(monkeypatch, "get_chain", ForwardedRpcError.from_status(status.SerializeToString()))
-    err = raised(lambda: get_chain("unknown"))
-    assert isinstance(err, RuntimeError)
-    assert "list_chains(None)" in str(err) and err.details() == "missing"
-
-
-@pytest.mark.parametrize("raw", [
-    None, {}, b"", b"\xff", b"\x12\x01\xff", rpc_status_pb2.RpcStatus(code=99).SerializeToString(),
-])
-def test_unusable_status_leaves_the_transport_error_intact(raw):
-    assert ForwardedRpcError.from_status(raw) is None
 
 
 def queue_overload(details):

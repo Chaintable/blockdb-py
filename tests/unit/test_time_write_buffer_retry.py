@@ -106,7 +106,7 @@ def test_non_retryable_id_overrides_legacy_message(server, biz_code):
     assert len(server.requests) == 1
     assert not backpressure._gates
     assert info.value.code() == grpc.StatusCode.RESOURCE_EXHAUSTED
-    assert info.value.biz_code == biz_code
+    assert backpressure._biz_code(info.value) == biz_code
     assert info.value.details() == message
     assert "wait budget" not in str(info.value)
     if biz_code == 9:
@@ -123,7 +123,7 @@ def test_legacy_shutdown_with_overload_id_is_reported_at_once(server, message):
         TimeTable("price.price.base").write(ROWS, TIME_AT)
 
     assert len(server.requests) == 1
-    assert info.value.biz_code == 4
+    assert backpressure._biz_code(info.value) == 4
     assert info.value.details() == message
 
 
@@ -135,7 +135,7 @@ def test_the_account_window_is_reported_at_once(server):
         TimeTable("price.price.base").write(ROWS, TIME_AT)
 
     assert info.value.code() == grpc.StatusCode.RESOURCE_EXHAUSTED
-    assert info.value.biz_code is None
+    assert backpressure._biz_code(info.value) is None
     assert len(server.requests) == 1
 
 
@@ -147,6 +147,6 @@ def test_a_buffer_that_stays_full_explains_the_budget(server, monkeypatch, biz_c
     with pytest.raises(BlockDBRpcError) as info:
         TimeTable("price.price.base").write(ROWS, TIME_AT)
 
-    assert info.value.biz_code == biz_code
+    assert backpressure._biz_code(info.value) == biz_code
     assert "write queue for this table stayed full" in str(info.value)
     assert "BLOCKDB_WRITE_QUEUE_WAIT_S" in str(info.value)
