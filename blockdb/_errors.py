@@ -18,6 +18,7 @@ behaves exactly as before; the original stays reachable as `__cause__`.
 """
 
 import functools
+import os
 import re
 
 import grpc
@@ -139,21 +140,26 @@ def _explain(api: str, err, count, waited: bool):
                 return (f"this account has used up its allowance of {m.group(1)} calls on "
                         f"{m.group(2)} for now. The SDK does not wait this out; call less often, or "
                         f"retry later.")
+    # The executor substitutes the transport, bypassing both backpressure.call
+    # and the SDK's default RPC deadline.
+    in_executor = os.environ.get("BLOCKX_EXECUTOR_RUNTIME") == "1"
     signal = _backpressure.classify(err)
     name = signal.name if signal else None
     if name == _backpressure._PROXY_RATE_LIMIT.name:
         reason = "the proxy allows each API 100 calls per second per instance and turned this one away"
-        if waited:
+        if waited and not in_executor:
             reason += (f"; the SDK retried until its wait budget ran out ({signal.budget_env}, "
                        f"default {signal.default_budget_s:.0f}s, 0 = wait forever)")
         return reason + ". Make fewer, larger calls (get_many over get) or use fewer threads."
     if name == _backpressure._WRITE_QUEUE_FULL.name:
+        if in_executor:
+            return "the server's write queue for this table is full."
         return ("the server's write queue for this table stayed full until the SDK's wait budget "
                 f"ran out ({signal.budget_env}, default {signal.default_budget_s:.0f}s, 0 = wait "
                 "forever). Nothing was written. Write this table from fewer threads at once; "
                 "for a backfill or bulk load (not live writes), batch_write() does not go "
                 "through this queue.")
-    if code == grpc.StatusCode.DEADLINE_EXCEEDED:
+    if code == grpc.StatusCode.DEADLINE_EXCEEDED and not in_executor:
         timeout = _connection._rpc_timeout()
         limit = f"{timeout:.0f}s" if timeout else "the deadline"
         return (f"no answer within {limit} ({_connection._RPC_TIMEOUT_ENV}, default "

@@ -181,6 +181,27 @@ def test_rate_limit_without_waiting_does_not_claim_a_wait(monkeypatch):
     assert "WAIT_S" not in str(err)
 
 
+@pytest.mark.parametrize("code, details, biz", [
+    (grpc.StatusCode.FAILED_PRECONDITION, "rate limit exceeded", None),
+    (grpc.StatusCode.DEADLINE_EXCEEDED, "upstream deadline", None),
+    (grpc.StatusCode.RESOURCE_EXHAUSTED, "busy", common_pb2.BIZ_ERROR_CODE_QUEUE_OVERLOAD),
+])
+def test_executor_errors_do_not_claim_sdk_waits(monkeypatch, code, details, biz):
+    monkeypatch.setenv("BLOCKX_EXECUTOR_RUNTIME", "1")
+    original = FakeRpcError(code, details, biz)
+    failing(monkeypatch, "batch_get_rows", original)
+
+    err = raised(lambda: NormalTable("t").get_many(["a"]))
+
+    assert f"{code.name}: {details}" in str(err)
+    assert "wait budget" not in str(err) and "no answer within" not in str(err)
+    assert "BLOCKDB_" not in str(err)
+    if biz is not None:
+        assert "write queue" in str(err)
+    assert (err.code(), err.details(), err.biz_code) == (code, details, biz)
+    assert err.__cause__ is original
+
+
 def queue_overload(details):
     return FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, details,
                         biz=common_pb2.BIZ_ERROR_CODE_QUEUE_OVERLOAD)
