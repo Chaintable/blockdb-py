@@ -46,6 +46,11 @@ class _BlockTable:
 
         It takes the block explicitly because it asks about a block other than the table's anchor
         as often as not.
+
+        **Notebook only.** BlockX rejects function code that calls this before it runs: a backfill
+        fans whole-block reads out across many parallel tasks, which overloads the server. Inside a
+        function, read by id with `get()` / `get_many()`, or make the table a Pipeline source so
+        its rows arrive as the function's input.
         """
         return _client.get_block_rows(self.name, block)
 

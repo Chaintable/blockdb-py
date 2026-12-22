@@ -523,7 +523,7 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 - `EventTable(id, block_id)` / `StateTable(id, block_id)`：区块锚点绑在表对象上，不传 = 读最新，而且是**每次读取时**的最新。
   服务端按表类型各查各的：状态表读它自己的主表（主表存的就是当前值），事件表取该 id 最高的那个版本。调用方不用先查什么高度再传下来。
 - `get(id)` / `get_many(ids)`：以该区块为锚点查事件 / 状态快照。`get_many` 与入参等长、顺序对应，没查到的位置是 `None`。
-- `get_block_rows(block)`：取某高度整块所有行。它问的往往不是表对象绑的那个块，所以块还是显式传。
+- `get_block_rows(block)`：取某高度整块所有行。它问的往往不是表对象绑的那个块，所以块还是显式传。**只能在 Notebook 里用**：Function 里调用会被 BlockX 在运行前拒绝，Function 里改用 `get` / `get_many` 按 id 读，或把这张表设成 Pipeline 的 source，让行作为函数入参传进来。
 - `get_consensus_height()`：这张表的共识高度（从 `start_height` 起每块都处理完了的那个高度）。服务端算，答 `0` = 还没共识。
 - `write(rows, block_id)`：按区块**原子**写入。只给区块 id 就够了——高度和时间戳由服务端查出来，并盖到每一行的三个保留列上。
 - `batch_write(rows, bundle_id)`：按 `bundle`（`int64` 高度区间标识）**原子**写入一批行。行数据**不走 gRPC**——SDK 直传 S3（服务端签的 presigned url），再通知服务端异步导入；返回 `True` 只代表 job 提交成功。前提是目标表已有服务端建好的 `<表名>._write` 表。
