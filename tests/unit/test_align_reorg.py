@@ -351,7 +351,7 @@ def test_requires_still_hold_back_a_re_emitted_height(monkeypatch):
     feed(a, REG, "0xreg", h=H - 1)
     assert feed(a, EVENT, CANON) == []
     con[REG] = H
-    assert feed(a, REG, "0xreg2") == [(H, CANON)]
+    assert feed(a, REG, CANON) == [(H, CANON)], "its rewrite of the height names the new block"
 
 
 def test_a_replaced_height_nothing_completes_is_still_released(monkeypatch):

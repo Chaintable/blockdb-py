@@ -45,8 +45,10 @@ required table is caught up at it. Early read only lets Check A pass sooner.
 For each height H under test:
 - Check A: is every source table ready at H?
 - Check B: is H <= every required table's consensus height?
+- Check C, only at a height whose block was replaced (see "Reorgs"): has every required table
+  committed that block at H?
 
-Both hold -> yield the event at H from a source table (the first entry of `tables`). Otherwise
+All hold -> yield the event at H from a source table (the first entry of `tables`). Otherwise
 skip, keeping the state to retry on the next event. Each block is yielded at most once.
 
 **Reorgs (a second block at the same height)**
@@ -99,6 +101,21 @@ block id, and `_height` already counts the height as done, so no hole repair rev
   behind the other source's) briefly switched it away. A source repeating the block it announced
   before the switch (its COMMITTED after a READABLE) is its own repeat and does not switch the
   height back.
+- **Required tables must have the new block too (Check C).** A consensus height says a table is
+  done up to H, not which block it did H for. When a height's block is replaced, a required table
+  is usually still on the replaced one there -- it is rewritten by its own pipeline a moment later
+  -- and its consensus height already counts H as done, so Check B passes and the consumer reads
+  the replaced block's results (prod, BSC 139,368,267: the transfer task for the new block ran
+  before the token table had the token created in it, and two Transfers were lost for good). So at
+  a height whose block was replaced, the height is also held until every required table's last
+  COMMITTED at H names the block being emitted; that COMMITTED re-judges the height even when it
+  moves no consensus height. COMMITTED events carry the block id, so this costs no rpc, and a
+  height that only ever had one block is judged exactly as before. Every required table's
+  COMMITTED is remembered for this, bounded like `_yielded`.
+  A height waits for this at most REORG_REQUIRES_WAIT_S, counted from when Checks A and B pass:
+  then it is emitted anyway, as it was before Check C existed, with a warning naming the tables --
+  a lost COMMITTED, or a required table nobody rewrites, must not keep the height on the replaced
+  block for good.
 
 **Consensus height lookup**
 A required table's consensus height comes from the server's `GetConsensusHeight` rpc; the SDK does
@@ -142,6 +159,9 @@ the others for two weeks until the process ran out of memory, having emitted not
 ### Not compensated
 Out-of-order events and skipped blocks. A reorg is re-emitted (see above) but nothing is undone for
 the orphan: the consumer is expected to overwrite it by writing the replacement block.
+Check C covers the replaced height itself only: a height above it whose block was not replaced is
+judged as before, so a required table that commits H+1 before its own replacement block at H can
+still be read stale at H+1.
 """
 
 import bisect
@@ -166,6 +186,9 @@ RECENT_HEIGHTS = 10000
 HELD_MAX = 300_000
 # A held height every missing source has moved past is let go after this long (see the module doc).
 HOPELESS_GRACE_S = 5 * 60
+# How long a height whose block was replaced waits for the required tables to commit that block
+# there, once nothing else holds it (Check C in the module doc). Normally they do within a second.
+REORG_REQUIRES_WAIT_S = 60
 # How often held heights are swept for ones nothing will complete.
 SWEEP_S = 60
 # Dropped ranges kept for the caller; past this the closest two are merged (a little over-coverage
@@ -201,6 +224,13 @@ class Aligner:
         # late event count as an announcement, as every event did before.
         self._kinds = OrderedDict()
         self._kinds_max = RECENT_HEIGHTS * len(self._sources)
+        # (required table, height) -> the block id of its last COMMITTED there, for Check C. Bounded
+        # like `_yielded`: an evicted entry only makes a replaced height wait out its limit.
+        self._required_blocks = OrderedDict()
+        self._required_blocks_max = RECENT_HEIGHTS * max(1, len(self._requires))
+        # Held heights whose block was replaced, so Check C applies -> clock time it started waiting
+        # on Check C alone (None until Checks A and B pass). Only kept when there are requires.
+        self._replaced = {}
         self._last_sweep = clock()
         # Read from other threads (backlog / take_dropped) while feed runs on the subscription
         # thread; guards only what follows, never an rpc.
@@ -271,6 +301,11 @@ class Aligner:
         `kind` defaults to COMMITTED so a caller that has no kind to give (a test double, an older
         stream) is read as the durable announcement, which is what it is.
         """
+        # A required table's COMMITTED names the block it now has at that height (Check C). Recorded
+        # before either branch, so a dual-membership table's source branch already judges with it.
+        if table_id in self._requires and kind == KIND_COMMITTED:
+            self._note_required_block(table_id, event.block_height, event.block_id)
+
         # A table in both lists must take both branches -- hence two independent ifs rather than
         # if/elif. The order is fixed: source marks ready first, then required refreshes the
         # watermark, so scanning the diff range below sees the height just marked; the other way
@@ -334,15 +369,23 @@ class Aligner:
             old_con = self._con_of(table_id)
             new_con = _query_consensus_height(table_id)
             self._con_height[table_id] = new_con
+            candidates = set()
             if new_con > old_con:
                 # Diff range (old_con, new_con]: only test heights in it that a source marked ready
-                candidates = set()
                 for t in self._sources:
                     for ready_h in self._ready[t]:   # not h: a dual-membership table just used it above
                         if old_con < ready_h <= new_con:
                             candidates.add(ready_h)
-                for out in self._judge(sorted(candidates)):
-                    yield out
+            if event.block_height in self._replaced:
+                # This COMMITTED may be the replacement block a replaced height waits for (Check
+                # C), and it rarely moves the consensus height: the table had that height already.
+                candidates.add(event.block_height)
+            for out in self._judge(sorted(candidates)):
+                yield out
+        # A replaced height that waited Check C out is emitted on whatever event comes next.
+        if self._replaced:
+            for out in self._judge(self._waited_out()):
+                yield out
         # Tables that were not declared are ignored
 
     def _announces(self, table_id, h, block_id, kind) -> bool:
@@ -384,6 +427,7 @@ class Aligner:
                 print(f"[subscribe] height {h:,} was announced again with a different block "
                       f"({block_id}; yielded there last: {yielded}): a reorg, so the height is "
                       f"processed again for the new block", flush=True)
+                self._mark_replaced(h)
             self._current[h] = block_id
             self._latest[h] = {table_id: block_id}
             return True
@@ -408,7 +452,43 @@ class Aligner:
                 self._ready[t].discard(h)
         latest[table_id] = block_id
         self._current[h] = block_id
+        self._mark_replaced(h)
         return True
+
+    # ---- Check C: the required tables at a replaced height (see "Reorgs" in the module doc) ----
+    def _note_required_block(self, table_id, h, block_id):
+        key = (table_id, h)
+        self._required_blocks[key] = block_id
+        self._required_blocks.move_to_end(key)
+        if len(self._required_blocks) > self._required_blocks_max:
+            self._required_blocks.popitem(last=False)
+
+    def _mark_replaced(self, h):
+        # A new block restarts the wait: it is a different block for the required tables to commit.
+        if self._requires:
+            self._replaced[h] = None
+
+    def _requires_behind(self, h) -> list:
+        """The required tables whose last COMMITTED at `h` is not the height's block."""
+        block = self._current.get(h)
+        return [t for t in self._requires if self._required_blocks.get((t, h)) != block]
+
+    def _waited_out(self) -> list:
+        """Replaced heights that waited REORG_REQUIRES_WAIT_S on Check C alone. Each is no longer
+        held for it, with a warning, and is returned to be judged once more."""
+        now = self._clock()
+        due = [h for h, since in self._replaced.items()
+               if since is not None and now - since >= REORG_REQUIRES_WAIT_S]
+        for h in due:
+            del self._replaced[h]
+            behind = self._requires_behind(h)
+            if behind:
+                have = ", ".join(f"{t}: {self._required_blocks.get((t, h))}" for t in behind)
+                print(f"[subscribe] warning: height {h:,} moved to block {self._current.get(h)}, "
+                      f"but after {REORG_REQUIRES_WAIT_S}s these required tables still have another "
+                      f"block there ({have}); emitting the height anyway, so what it reads from "
+                      f"them may be the replaced block's", file=sys.stderr, flush=True)
+        return due
 
     def _judge(self, heights):
         for h in heights:
@@ -431,6 +511,7 @@ class Aligner:
         self._held_since.pop(h, None)
         self._current.pop(h, None)
         self._latest.pop(h, None)
+        self._replaced.pop(h, None)
 
     def _note_seen(self, table_id, h):
         with self._stats_lock:
@@ -481,6 +562,16 @@ class Aligner:
         # Check B: h <= every required table's consensus height
         for t in self._requires:
             if h > self._con_of(t):
+                return False
+        # Check C: at a replaced height, every required table has committed the height's block
+        if h in self._replaced:
+            behind = self._requires_behind(h)
+            if behind:
+                if self._replaced[h] is None:      # the wait's limit counts from here
+                    self._replaced[h] = self._clock()
+                    print(f"[subscribe] height {h:,} moved to block {self._current.get(h)}; holding "
+                          f"it until {', '.join(behind)} committed that block there too "
+                          f"(at most {REORG_REQUIRES_WAIT_S}s)", flush=True)
                 return False
         return True
 
