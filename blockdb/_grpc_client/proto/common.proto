@@ -67,19 +67,7 @@ message WriteResult {
 
 // ========== error codes ==========
 
-// blockDB attaches a BizError to every error it raises, in the standard grpc-status-details-bin
-// trailer. Clients branch on the gRPC code plus this, never on the message.
-enum BizErrorCode {
-  BIZ_ERROR_CODE_UNSPECIFIED      = 0;
-  BIZ_ERROR_CODE_INVALID_ARGUMENT = 1;  // -> InvalidArgument
-  BIZ_ERROR_CODE_NOT_FOUND        = 2;  // -> NotFound
-  BIZ_ERROR_CODE_QUERY_REJECTED   = 3;  // -> FailedPrecondition
-  BIZ_ERROR_CODE_QUEUE_OVERLOAD   = 4;  // -> ResourceExhausted
-  BIZ_ERROR_CODE_WRITE_CONFLICT   = 5;  // -> Aborted
-  BIZ_ERROR_CODE_INTERNAL         = 6;  // -> Internal
-  BIZ_ERROR_CODE_OUT_OF_RANGE     = 7;  // -> OutOfRange
-}
-
 message BizError {
-  BizErrorCode code = 1;
+  string code = 1;
+  string msg = 2;
 }

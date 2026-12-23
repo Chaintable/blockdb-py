@@ -12,8 +12,8 @@ public method that reaches the server runs under `explained(...)`, which re-rais
 `BlockDBRpcError`: the same status, prefixed with `TimeTable.write on price.price.hood`, and for
 the failures that have a known remedy, the remedy.
 
-Only the message changes. `BlockDBRpcError` is a `grpc.RpcError` whose `code()` / `details()` /
-`trailing_metadata()` are the original's, so code that catches `grpc.RpcError` and matches on the status (blockx-py does)
+Only the message changes. `BlockDBRpcError` is a `grpc.RpcError` whose `code()` / `details()` are
+the original's, so code that catches `grpc.RpcError` and matches on the status (blockx-py does)
 behaves exactly as before; the original stays reachable as `__cause__`.
 """
 
@@ -38,10 +38,6 @@ class BlockDBRpcError(grpc.RpcError):
 
     def details(self):
         return self.cause.details()
-
-    def trailing_metadata(self):
-        # Carries blockDB's BizError, so a wrapped error is classified like the original.
-        return self.cause.trailing_metadata()
 
     def __str__(self):
         return self.args[0]

@@ -10,26 +10,23 @@ done the work, so a retry is not a second write and not a duplicate job.
        100 requests/s per instance, per RPC, burst 1 (proxy/ingress/internal/blockdb/*.go). Rejected
        in the proxy before forwarding. Refills in 10ms, so this one clears while you blink.
 
-    2. blockDB's write backlog            RESOURCE_EXHAUSTED + BizError QUEUE_OVERLOAD
+    2. blockDB's async write queue        RESOURCE_EXHAUSTED "async queue ... limit exceeded"
+                                          RESOURCE_EXHAUSTED "time write buffer ... limit exceeded"
        UpsertRows / UpsertTimeRows / UpsertBlock are asynchronous: the server parks the request in
-       memory (the async queue, or for binary-id time rows the time write buffer) and a small pool
-       of workers drains it into TiDB. Both are metered in bytes and **per table**, so the limit
-       is a backlog signal -- the table is being written faster than it is being flushed.
-       Draining takes seconds to minutes, not milliseconds, and the quota is shared by everyone
-       writing that table, not just this instance. A server shutting down answers with the same
-       tag ("... is draining"), which blockDB documents as retriable too.
+       memory and a small pool of workers drains it into TiDB. Time rows with binary ids go to a
+       per-table time write buffer (timewrite.timeBuffer.add) instead of the async queue
+       (asyncqueue.Enqueue); both are metered in bytes and **per table**, and both reject the
+       whole request before keeping any of it. So the limit is a backlog signal -- the table is
+       being written faster than it is being flushed. Draining takes seconds to minutes, not
+       milliseconds, and the quota is shared by everyone writing that table, not just this
+       instance.
 
-**Never match on the code alone.** Every code here is shared with failures that are permanent:
-RESOURCE_EXHAUSTED also carries the account's paid rate window ("throttled for <op> on service
-<svc>") and a backend's capacity ("all candidates rejected"), FAILED_PRECONDITION also carries a
-dead slot ("slot not in ALLOCATED state"). Retrying those for minutes would be much worse than
-reporting them, so anything unrecognised propagates on the spot -- including the account's
-window, which is a usage decision and not this module's business.
-
-blockDB tags every error it raises with a BizError (grpc-status-details-bin) and documents that
-tag, not its wording, as what clients branch on; its messages change when its implementation
-does. So blockDB's backlog is recognised by the tag alone. The proxy's own rejections carry no
-tag, which also keeps the account's window out, so its rate limit is still matched on the message.
+**Match on the message, never on the code alone.** Every code here is shared with failures that
+are permanent: RESOURCE_EXHAUSTED also carries the account's paid rate window ("throttled for
+<op> on service <svc>") and a backend's capacity ("all candidates rejected"), FAILED_PRECONDITION
+also carries a dead slot ("slot not in ALLOCATED state"). Retrying those for minutes would be
+much worse than reporting them, so an unrecognised message always propagates on the spot --
+including the account's window, which is a usage decision and not this module's business.
 
 ## Why a shared gate and not just a retry loop
 
@@ -65,20 +62,16 @@ from typing import NamedTuple, Optional, Tuple
 
 import grpc
 
-import common_pb2  # noqa: E402  # importable once blockdb._grpc_client has run
-import rpc_status_pb2  # noqa: E402
-
 
 class _Signal(NamedTuple):
     """One kind of "slow down", and how patient to be about it."""
 
     name: str
     code: grpc.StatusCode
-    # Every fragment must appear in the (lowercased) status details for the signal to match.
-    # For rejections without a BizError (the proxy's own); empty when `biz` decides.
-    markers: Tuple[str, ...]
-    # The BizError code that must be attached, for rejections that come from blockDB.
-    biz: Optional[int]
+    # The signal matches when every fragment of any one group appears in the (lowercased) status
+    # details. Several fragments is how "async queue ... limit exceeded" stays distinct from the
+    # same queue's "async queue is draining", which is a shutting-down server and not a backlog.
+    markers: Tuple[Tuple[str, ...], ...]
     min_wait_s: float       # first pause after a rejection; the gate doubles from here
     max_wait_s: float       # ceiling for that pause
     budget_env: str
@@ -93,8 +86,7 @@ class _Signal(NamedTuple):
 _PROXY_RATE_LIMIT = _Signal(
     name="proxy rate limit",
     code=grpc.StatusCode.FAILED_PRECONDITION,
-    markers=("rate limit exceeded",),
-    biz=None,
+    markers=(("rate limit exceeded",),),
     # One refill interval is 10ms, so that is the shortest wait worth taking. The ceiling was
     # measured with 16 threads x 20 single-row upserts through the proxy: cap 0.2s = 75 rows/s at
     # 3.9 rejected calls per row, cap 0.5s = 65/s at 2.9, cap 1s = 60/s at 2.7. 0.5s is the knee.
@@ -110,8 +102,9 @@ _PROXY_RATE_LIMIT = _Signal(
 _WRITE_QUEUE_FULL = _Signal(
     name="server write queue",
     code=grpc.StatusCode.RESOURCE_EXHAUSTED,
-    markers=(),
-    biz=common_pb2.BIZ_ERROR_CODE_QUEUE_OVERLOAD,
+    # The time write buffer is the same backlog for binary-id time rows; its "is draining" is,
+    # like the queue's, a server going away and stays unmatched.
+    markers=(("async queue", "limit exceeded"), ("time write buffer", "limit exceeded")),
     # A queue drains at the speed of a couple of workers writing TiDB, so sub-second retries are
     # pure waste here; start at a fifth of a second and allow pauses up to five. The budget is
     # minutes because the realistic caller is a long backfill, for which waiting out a backlog is
@@ -128,38 +121,14 @@ _WRITE_QUEUE_FULL = _Signal(
 _SIGNALS = (_PROXY_RATE_LIMIT, _WRITE_QUEUE_FULL)
 
 
-_STATUS_DETAILS_KEY = "grpc-status-details-bin"
-
-
-def _biz_code(err) -> Optional[int]:
-    """The BizError code blockDB attached to *err*, or None if there is none."""
-    try:
-        metadata = err.trailing_metadata() or ()
-    except Exception:  # not a completed call, or a stand-in without trailers
-        return None
-    for key, value in metadata:
-        if key != _STATUS_DETAILS_KEY:
-            continue
-        try:
-            status = rpc_status_pb2.RpcStatus.FromString(value)
-        except Exception:
-            return None
-        for detail in status.details:
-            biz = common_pb2.BizError()
-            if detail.Unpack(biz):
-                return biz.code
-    return None
-
-
 def classify(err) -> Optional[_Signal]:
     """The backpressure signal *err* carries, or None if it is a real error to report."""
     if not isinstance(err, grpc.RpcError):
         return None
     details = (err.details() or "").lower()
-    biz = _biz_code(err)
     for signal in _SIGNALS:
-        if (err.code() == signal.code and all(m in details for m in signal.markers)
-                and (signal.biz is None or signal.biz == biz)):
+        if err.code() == signal.code and any(all(m in details for m in group)
+                                             for group in signal.markers):
             return signal
     return None
 
