@@ -11,10 +11,13 @@ done the work, so a retry is not a second write and not a duplicate job.
        in the proxy before forwarding. Refills in 10ms, so this one clears while you blink.
 
     2. blockDB's async write queue        RESOURCE_EXHAUSTED "async queue ... limit exceeded"
-       UpsertRows / UpsertTimeRows / UpsertBlock are asynchronous: the server parks the whole
-       request in memory and a small pool of workers drains it into TiDB. The queue is metered in
-       bytes and **per table** (asyncqueue.Enqueue), so the limit is a backlog signal -- the table
-       is being written faster than it is being flushed. Draining takes seconds to minutes, not
+                                          RESOURCE_EXHAUSTED "time write buffer ... limit exceeded"
+       UpsertRows / UpsertTimeRows / UpsertBlock are asynchronous: the server parks the request in
+       memory and a small pool of workers drains it into TiDB. Time rows with binary ids go to a
+       per-table time write buffer (timewrite.timeBuffer.add) instead of the async queue
+       (asyncqueue.Enqueue); both are metered in bytes and **per table**, and both reject the
+       whole request before keeping any of it. So the limit is a backlog signal -- the table is
+       being written faster than it is being flushed. Draining takes seconds to minutes, not
        milliseconds, and the quota is shared by everyone writing that table, not just this
        instance.
 
@@ -65,10 +68,10 @@ class _Signal(NamedTuple):
 
     name: str
     code: grpc.StatusCode
-    # Every fragment must appear in the (lowercased) status details for the signal to match.
-    # Several fragments is how "async queue ... limit exceeded" stays distinct from the same
-    # queue's "async queue is draining", which is a shutting-down server and not a backlog.
-    markers: Tuple[str, ...]
+    # The signal matches when every fragment of any one group appears in the (lowercased) status
+    # details. Several fragments is how "async queue ... limit exceeded" stays distinct from the
+    # same queue's "async queue is draining", which is a shutting-down server and not a backlog.
+    markers: Tuple[Tuple[str, ...], ...]
     min_wait_s: float       # first pause after a rejection; the gate doubles from here
     max_wait_s: float       # ceiling for that pause
     budget_env: str
@@ -83,7 +86,7 @@ class _Signal(NamedTuple):
 _PROXY_RATE_LIMIT = _Signal(
     name="proxy rate limit",
     code=grpc.StatusCode.FAILED_PRECONDITION,
-    markers=("rate limit exceeded",),
+    markers=(("rate limit exceeded",),),
     # One refill interval is 10ms, so that is the shortest wait worth taking. The ceiling was
     # measured with 16 threads x 20 single-row upserts through the proxy: cap 0.2s = 75 rows/s at
     # 3.9 rejected calls per row, cap 0.5s = 65/s at 2.9, cap 1s = 60/s at 2.7. 0.5s is the knee.
@@ -99,7 +102,9 @@ _PROXY_RATE_LIMIT = _Signal(
 _WRITE_QUEUE_FULL = _Signal(
     name="server write queue",
     code=grpc.StatusCode.RESOURCE_EXHAUSTED,
-    markers=("async queue", "limit exceeded"),
+    # The time write buffer is the same backlog for binary-id time rows; its "is draining" is,
+    # like the queue's, a server going away and stays unmatched.
+    markers=(("async queue", "limit exceeded"), ("time write buffer", "limit exceeded")),
     # A queue drains at the speed of a couple of workers writing TiDB, so sub-second retries are
     # pure waste here; start at a fifth of a second and allow pauses up to five. The budget is
     # minutes because the realistic caller is a long backfill, for which waiting out a backlog is
@@ -122,7 +127,8 @@ def classify(err) -> Optional[_Signal]:
         return None
     details = (err.details() or "").lower()
     for signal in _SIGNALS:
-        if err.code() == signal.code and all(m in details for m in signal.markers):
+        if err.code() == signal.code and any(all(m in details for m in group)
+                                             for group in signal.markers):
             return signal
     return None
 
