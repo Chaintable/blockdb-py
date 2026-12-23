@@ -2,7 +2,7 @@
 
 The server keeps binary-id time rows in a per-table buffer and, when it is full, rejects the whole
 request with RESOURCE_EXHAUSTED tagged BIZ_ERROR_CODE_QUEUE_OVERLOAD, before keeping any row, so
-retrying is safe. The proxy's account window shares the code but carries no tag. Runs a real grpc
+retrying is safe. Older proxies use the same status for account limits without a tag. Runs a real grpc
 server over UDS through the real channel and TimeTable.
 """
 
@@ -21,7 +21,7 @@ from google.protobuf import any_pb2  # noqa: E402
 
 import blockdb._grpc_client  # noqa: E402,F401
 import common_pb2  # noqa: E402
-import rpc_status_pb2  # noqa: E402
+from google.rpc import status_pb2  # noqa: E402
 import time_pb2  # noqa: E402
 import time_pb2_grpc  # noqa: E402
 
@@ -41,15 +41,17 @@ class _TimeWrite(time_pb2_grpc.TimeWriteServiceServicer):
         self.requests.append(request)
         if self.rejections:
             details, biz = self.rejections.pop(0)
+            code = {8: grpc.StatusCode.UNAVAILABLE, 9: grpc.StatusCode.INVALID_ARGUMENT}.get(
+                biz, grpc.StatusCode.RESOURCE_EXHAUSTED)
             if biz is not None:
                 detail = any_pb2.Any()
                 detail.Pack(common_pb2.BizError(code=biz))
-                status = rpc_status_pb2.RpcStatus(
-                    code=grpc.StatusCode.RESOURCE_EXHAUSTED.value[0], message=details,
+                status = status_pb2.Status(
+                    code=code.value[0], message=details,
                     details=[detail])
                 context.set_trailing_metadata(
                     (("grpc-status-details-bin", status.SerializeToString()),))
-            context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, details)
+            context.abort(code, details)
         return time_pb2.UpsertTimeRowsResponse(result=common_pb2.WriteResult(job_id="j1"))
 
 
@@ -85,7 +87,7 @@ def test_write_waits_out_a_full_table_buffer(server):
     assert all(r.table_id == "price.price.base" for r in server.requests)
 
 
-@pytest.mark.parametrize("failure", [("backlog", 4), ("time write buffer memory limit exceeded", None)])
+@pytest.mark.parametrize("failure", [("backlog", 4), ("unavailable", 8), ("time write buffer memory limit exceeded", None)])
 def test_overload_retries_with_changed_wording_or_a_legacy_channel(server, failure):
     server.rejections = [failure]
 
@@ -95,8 +97,10 @@ def test_overload_retries_with_changed_wording_or_a_legacy_channel(server, failu
     assert server.requests[0] == server.requests[1]
 
 
-@pytest.mark.parametrize("biz_code", [8, 9, 1234])
-def test_non_retryable_id_overrides_legacy_message(server, biz_code):
+@pytest.mark.parametrize("biz_code,code", [
+    (9, grpc.StatusCode.INVALID_ARGUMENT), (1234, grpc.StatusCode.RESOURCE_EXHAUSTED),
+])
+def test_non_retryable_id_overrides_legacy_message(server, biz_code, code):
     message = "time write buffer table memory limit exceeded"
     server.rejections = [(message, biz_code)]
 
@@ -105,8 +109,8 @@ def test_non_retryable_id_overrides_legacy_message(server, biz_code):
 
     assert len(server.requests) == 1
     assert not backpressure._gates
-    assert info.value.code() == grpc.StatusCode.RESOURCE_EXHAUSTED
-    assert backpressure._biz_code(info.value) == biz_code
+    assert info.value.code() == code
+    assert backpressure._rpc_detail(info.value).code == biz_code
     assert info.value.details() == message
     assert "wait budget" not in str(info.value)
     if biz_code == 9:
@@ -116,14 +120,15 @@ def test_non_retryable_id_overrides_legacy_message(server, biz_code):
 @pytest.mark.parametrize("message", [
     "async queue is draining", "async queue is closed", "time write buffer is draining",
 ])
-def test_legacy_shutdown_with_overload_id_is_reported_at_once(server, message):
-    server.rejections = [(message, 4)]
+@pytest.mark.parametrize("biz_code", [None, OVERLOAD])
+def test_legacy_shutdown_is_reported_at_once(server, message, biz_code):
+    server.rejections = [(message, biz_code)]
 
     with pytest.raises(BlockDBRpcError) as info:
         TimeTable("price.price.base").write(ROWS, TIME_AT)
 
     assert len(server.requests) == 1
-    assert backpressure._biz_code(info.value) == 4
+    assert getattr(backpressure._rpc_detail(info.value), "code", None) == biz_code
     assert info.value.details() == message
 
 
@@ -135,7 +140,7 @@ def test_the_account_window_is_reported_at_once(server):
         TimeTable("price.price.base").write(ROWS, TIME_AT)
 
     assert info.value.code() == grpc.StatusCode.RESOURCE_EXHAUSTED
-    assert backpressure._biz_code(info.value) is None
+    assert backpressure._rpc_detail(info.value) is None
     assert len(server.requests) == 1
 
 
@@ -147,6 +152,6 @@ def test_a_buffer_that_stays_full_explains_the_budget(server, monkeypatch, biz_c
     with pytest.raises(BlockDBRpcError) as info:
         TimeTable("price.price.base").write(ROWS, TIME_AT)
 
-    assert backpressure._biz_code(info.value) == biz_code
+    assert getattr(backpressure._rpc_detail(info.value), "code", None) == biz_code
     assert "write queue for this table stayed full" in str(info.value)
     assert "BLOCKDB_WRITE_QUEUE_WAIT_S" in str(info.value)

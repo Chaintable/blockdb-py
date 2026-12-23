@@ -21,6 +21,7 @@ import functools
 import re
 
 import grpc
+from google.rpc import error_details_pb2
 
 from blockdb._grpc_client import backpressure as _backpressure
 from blockdb._grpc_client import connection as _connection
@@ -119,13 +120,15 @@ def _explain(api: str, err, count, waited: bool):
     """The plain-words reason and remedy for *err*, or None when there is nothing to add."""
     code = err.code()
     details = err.details() or ""
+    detail = _backpressure._rpc_detail(err)
+    if (code == grpc.StatusCode.INVALID_ARGUMENT and isinstance(detail, common_pb2.BizError)
+            and detail.code == common_pb2.BIZ_ERROR_CODE_WRITE_REQUEST_TOO_LARGE):
+        advice = _SPLIT_ADVICE.get(api, "Reduce the size of this write.")
+        return "this write cannot fit even in an empty server queue. " + advice.format(per_call="")
     if code == grpc.StatusCode.RESOURCE_EXHAUSTED:
-        biz = _backpressure._biz_code(err)
-        if biz == common_pb2.BIZ_ERROR_CODE_WRITE_REQUEST_TOO_LARGE:
-            advice = _SPLIT_ADVICE.get(api, "Reduce the size of this write.")
-            return ("this write cannot fit even in an empty server queue. "
-                    + advice.format(per_call=""))
-        if biz is None:
+        if isinstance(detail, error_details_pb2.ErrorInfo) and detail.reason == "ACCOUNT_THROTTLED":
+            return "this account has used up its allowance for now. Call less often or retry later."
+        if detail is None:
             reason = _too_large(api, err, count)
             if reason:
                 return reason
@@ -143,6 +146,8 @@ def _explain(api: str, err, count, waited: bool):
                        f"default {signal.default_budget_s:.0f}s, 0 = wait forever)")
         return reason + ". Make fewer, larger calls (get_many over get) or use fewer threads."
     if name == _backpressure._WRITE_QUEUE_FULL.name:
+        if code == grpc.StatusCode.UNAVAILABLE:
+            return "the server's write queue is unavailable. Retry when the service recovers."
         return ("the server's write queue for this table stayed full until the SDK's wait budget "
                 f"ran out ({signal.budget_env}, default {signal.default_budget_s:.0f}s, 0 = wait "
                 "forever). Nothing was written. Write this table from fewer threads at once; "

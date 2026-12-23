@@ -29,7 +29,9 @@ written to tolerate it:
   tens of seconds apart -- upstream re-published it. Each block is still emitted at most once
   because `_align` remembers what it has yielded.
 - **A height can come with a second block.** After a reorg the replacement block is announced at a
-  height that already had one; `_align` emits it again so the consumer can overwrite the orphan.
+  height that already had one; `_align` emits it again so the consumer can overwrite the orphan --
+  once every `requires` table has committed that block there too, since their consensus heights
+  already counted the height as done with the orphan.
 - **A block is announced twice, by kind.** READABLE as soon as it can be read, COMMITTED once it is
   durable; on `chain.trace.eth` the gap is 0.4-1.1s. Both feed the alignment, so a
   height becomes a candidate at whichever arrives first (`readiness=Committed` gives the committed

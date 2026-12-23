@@ -67,9 +67,8 @@ message WriteResult {
 
 // ========== error codes ==========
 
-// blockDB attaches a BizError to every error it raises, in the standard grpc-status-details-bin
-// trailer. Clients branch on the gRPC code plus this, never on the message.
 enum BizErrorCode {
+  reserved 11, 13, 14, 17, 21, 23;
   BIZ_ERROR_CODE_UNSPECIFIED             = 0;
   BIZ_ERROR_CODE_INVALID_ARGUMENT        = 1;  // -> InvalidArgument
   BIZ_ERROR_CODE_NOT_FOUND               = 2;  // -> NotFound
@@ -78,10 +77,20 @@ enum BizErrorCode {
   BIZ_ERROR_CODE_WRITE_CONFLICT          = 5;  // -> Aborted
   BIZ_ERROR_CODE_INTERNAL                = 6;  // -> Internal
   BIZ_ERROR_CODE_OUT_OF_RANGE            = 7;  // -> OutOfRange
-  BIZ_ERROR_CODE_QUEUE_UNAVAILABLE       = 8;  // -> ResourceExhausted, draining or closed
-  BIZ_ERROR_CODE_WRITE_REQUEST_TOO_LARGE = 9;  // -> ResourceExhausted, exceeds an empty queue's byte limit
+  BIZ_ERROR_CODE_QUEUE_UNAVAILABLE       = 8;  // -> Unavailable, draining or closed
+  BIZ_ERROR_CODE_WRITE_REQUEST_TOO_LARGE = 9;  // -> InvalidArgument, exceeds an empty queue's byte limit
+  BIZ_ERROR_CODE_CONSENSUS_NOT_REACHED   = 10; // -> FailedPrecondition
+  BIZ_ERROR_CODE_BELOW_START_HEIGHT      = 12; // -> FailedPrecondition
+  BIZ_ERROR_CODE_SERVER_BUSY             = 15; // -> Internal for database capacity, ResourceExhausted for query admission
+  BIZ_ERROR_CODE_DATABASE_UNAVAILABLE    = 16; // -> Unavailable, write not sent
+  BIZ_ERROR_CODE_WRITE_OUTCOME_UNKNOWN   = 18; // -> Internal, write may have completed in whole or in part
+  BIZ_ERROR_CODE_WRITE_POST_COMMIT_FAILED = 19; // -> Internal, committed but follow-up work failed
+  BIZ_ERROR_CODE_BATCH_OBJECT_MISSING    = 20; // -> FailedPrecondition
+  BIZ_ERROR_CODE_BATCH_JOB_STATE_CONFLICT = 22; // -> FailedPrecondition
 }
 
 message BizError {
   BizErrorCode code = 1;
+  reserved 2 to 8; // Legacy msg and unused detail fields.
+  string job_status = 9; // Visible batch job status for BATCH_JOB_STATE_CONFLICT.
 }

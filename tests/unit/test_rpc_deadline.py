@@ -21,7 +21,7 @@ from google.protobuf import any_pb2  # noqa: E402
 
 import blockdb._grpc_client  # noqa: E402,F401
 import common_pb2  # noqa: E402
-import rpc_status_pb2  # noqa: E402
+from google.rpc import status_pb2  # noqa: E402
 import table_pb2  # noqa: E402
 import table_pb2_grpc  # noqa: E402
 
@@ -54,7 +54,7 @@ class _Write(table_pb2_grpc.TableWriteServiceServicer):
             # blockDB tags its backlog with a BizError in the status details trailer
             detail = any_pb2.Any()
             detail.Pack(common_pb2.BizError(code=common_pb2.BIZ_ERROR_CODE_QUEUE_OVERLOAD))
-            status = rpc_status_pb2.RpcStatus(code=grpc.StatusCode.RESOURCE_EXHAUSTED.value[0],
+            status = status_pb2.Status(code=grpc.StatusCode.RESOURCE_EXHAUSTED.value[0],
                                               message="async queue table memory limit exceeded",
                                               details=[detail])
             context.set_trailing_metadata(

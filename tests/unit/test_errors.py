@@ -9,7 +9,7 @@ from blockdb._grpc_client import blockdb as client
 from blockdb._grpc_client import backpressure
 
 import common_pb2  # noqa: E402  # importable once blockdb._grpc_client has run
-import rpc_status_pb2  # noqa: E402
+from google.rpc import error_details_pb2, status_pb2  # noqa: E402
 
 
 class FakeRpcError(grpc.RpcError):
@@ -20,7 +20,7 @@ class FakeRpcError(grpc.RpcError):
         if biz is not None:
             detail = any_pb2.Any()
             detail.Pack(common_pb2.BizError(code=biz))
-            status = rpc_status_pb2.RpcStatus(code=code.value[0], message=details, details=[detail])
+            status = status_pb2.Status(code=code.value[0], message=details, details=[detail])
             self._trailer = (("grpc-status-details-bin", status.SerializeToString()),)
 
     def code(self):
@@ -151,6 +151,17 @@ def test_nested_public_calls_are_explained_once(monkeypatch):
 
 
 # ---------- the other failures with a known remedy ----------
+
+def test_account_throttle_with_proxy_detail(monkeypatch):
+    error = FakeRpcError(grpc.StatusCode.RESOURCE_EXHAUSTED, "different wording")
+    st = status_pb2.Status(code=error.code().value[0], message=error.details())
+    st.details.add().Pack(error_details_pb2.ErrorInfo(reason="ACCOUNT_THROTTLED", domain="proxy"))
+    error._trailer = (("grpc-status-details-bin", st.SerializeToString()),)
+    failing(monkeypatch, "get_value", error)
+    err = raised(lambda: TimeTable("t").get("a"))
+    assert "account has used up its allowance" in str(err)
+    assert err.details() == "different wording"
+
 
 def test_account_throttle(monkeypatch):
     failing(monkeypatch, "get_value",

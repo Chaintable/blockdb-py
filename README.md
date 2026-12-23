@@ -180,6 +180,7 @@ sub.close()
   - 重连带的是**游标**（不是 lookback，那个只在第一次连接用）。断流期间的事件由服务端回放补上，但回放窗口同样只有 1 小时，游标更老会被拒，所以重连前会把它夹到 30 分钟以内——**断流超过半小时的那部分块会漏**，要求不漏就得自己按高度补洞。
 - **底下这条流是乱序的、而且会重复**（prod 实测）：回放顺序可能是 352, 354, 353, 355；同一个块同样的 block_id 会隔几十秒再发一次。`listen()` 已经把这两件事吞掉了——同一个块只吐一次。要看原始事件用 `listen_events()`，它给 `(table_id, WorldStateReadyEvent, kind)`，不对齐、不去重。
 - **分叉（reorg）时同一高度会再吐一次**：一个高度先吐了块 A，后来这个高度又来了别的块 B，说明链分叉、A 成了孤块。`listen()` 会按 B 再吐一次这个高度（并打一行 `[subscribe] height ... reorg` 日志），让下游按正主块重写、盖掉孤块那次写进去的行。链再切回 A（A → B → A）时同样按 A 再吐一次：以最后到的块为准。只有和这个高度上一次吐出的块相同才算重复（READABLE 之后的 COMMITTED、重发、重连重放），不吐。READABLE 和 COMMITTED 是服务端并行发出的，两种通知之间不保证先后（比如 A 可读 → B 可读 → A 落库 → B 落库），所以**以落库通知为准**：READABLE 只用来提前报这张表在这个高度上没见过的新块。已经报过的块迟到的 COMMITTED、落库之后才到的或重发的 READABLE，都不算切回。切回到之前落过库的块时，要等它的 COMMITTED 才吐（这种情况用不上早读）。注意"以落库通知为准"指的是**最后收到的** COMMITTED：服务端多个副本同时写同一高度时，COMMITTED 到达的先后不一定等于提交的先后，这种情况 SDK 分不出来，会停在最后收到 COMMITTED 的那个块上。多张 `tables` 时，以每张表最后报的块为准，所有表最后报的是同一个块才吐；某张表晚到的旧块通知（或重启后回放时它落后于别的表）只会让这个高度暂时等它，它报了新块就照常吐。
+- **换过块的高度还要等 `requires` 也换成新块**：共识高度只说明 `requires` 表做到了哪个高度，不说明这个高度用的是哪个块。分叉后 `requires` 表一般还停在孤块的结果上（它自己的管道稍后才重算），共识高度却早就过了这个高度，不等的话下游读到的是孤块算出来的东西（线上 BSC 139368267：转账任务比 token 任务先跑了新块，查不到同块新建的 token，丢了两条 Transfer）。所以**只在换过块的高度**，除了共识高度，还要等每张 `requires` 表在这个高度最后一次落库通知里的块就是新块，才吐；这条落库通知到了就重新判断，不管共识高度涨没涨。落库通知本来就带块号，不多发请求；只出过一个块的高度判断和以前完全一样。最多等 60 秒（`REORG_REQUIRES_WAIT_S`，从其他条件都满足时算起），超时打一行警告、照以前的方式吐出去，不会卡住。等待时会打一行 `[subscribe] height ... holding it until ...` 日志。
 - 依赖表如果漏处理了中间块（含空块没提交），"共识高度"会停在 gap 前——这就是 `requires` 想要的语义：**没全 ready 的高度坚决不放行**。所以驱动侧要保证每个块都提交 task（空块提交空 task 推进 watermark）。
 - **`readiness`：什么时候算"这张表有这个高度了"**，默认 `RowsReady`（早读）：服务端在块落库前就会先通知一次"这块的行可以读了"。`listen()` 按**先到的那条**放行，所以比只等落库早——`chain.trace.eth` 上实测早 0.4~1.1 秒（块越大差越多）。要退回只看落库事件，传 `readiness=Committed`：
   ```python
@@ -400,12 +401,12 @@ rows = [events.get(i) for i in ids]
 
 | 谁拦的 | 长什么样 | 多久放开 | 等待上限（env） |
 |---|---|---|---|
-| **proxy 每秒名额**：每个 instance 每秒 100 次批量调用 | `FAILED_PRECONDITION: rate limit exceeded` | 10 毫秒 | `BLOCKDB_RATE_LIMIT_WAIT_S`（默认 300 秒） |
-| **服务端写队列或时间表写缓冲区积压** | `RESOURCE_EXHAUSTED`，业务码 `4`（`QUEUE_OVERLOAD`） | 几秒到几分钟 | `BLOCKDB_WRITE_QUEUE_WAIT_S`（默认 600 秒） |
+| **proxy 实例限速** | `FAILED_PRECONDITION`，`ErrorInfo` 的 `domain` 为 `proxy`，`reason` 为 `INSTANCE_RATE_LIMITED` | 10 毫秒 | `BLOCKDB_RATE_LIMIT_WAIT_S`（默认 300 秒） |
+| **写队列积压或停用** | `RESOURCE_EXHAUSTED` 配业务码 4，或 `UNAVAILABLE` 配业务码 8 | 等待容量释放或服务恢复 | `BLOCKDB_WRITE_QUEUE_WAIT_S`（默认 600 秒） |
 
-队列正在排空或已关闭（`8`）和单次写入超过空队列上限（`9`）都会立即报错。遇到 `9` 时，普通表和时间表可缩小每批行数，事件表和状态表需要保留完整区块，不能把同一区块拆成多次写入。
+单次请求大到空队列也放不下时，服务端返回 `INVALID_ARGUMENT` 和业务码 9。SDK 立即报错，提示如何减小请求。区块写入必须保持区块完整。Proxy 的 `ACCOUNT_THROTTLED` 表示账号额度受限，SDK 也会直接报告。
 
-旧服务器的业务码 `4` 也可能表示停机，SDK 会排除已知的停机消息。如果通道没有传回结构化状态，SDK 仍识别旧版的 `async queue ... limit exceeded` 和 `time write buffer ... limit exceeded`。旧服务器无法单独标识超大请求，SDK 可能会等到重试超时。
+旧服务端没有结构化明细时，SDK 仍识别旧版的限速和队列积压文字。旧版业务码 4 可能包含超大请求，SDK 无法可靠区分，可能等到预算耗尽。
 
 设 `0` = 一直等。**等过了上限还没放开，就原样抛出上面那个错误**（错误码不变，你原来 `except` 的写法照旧生效）——那种情况已经不是"慢一点"，多半是服务端真卡住了，报出来比干等着强。等超过 5 秒会往 stderr 打一行提示，免得看起来像卡死。
 
@@ -527,7 +528,7 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 - `EventTable(id, block_id)` / `StateTable(id, block_id)`：区块锚点绑在表对象上，不传 = 读最新，而且是**每次读取时**的最新。
   服务端按表类型各查各的：状态表读它自己的主表（主表存的就是当前值），事件表取该 id 最高的那个版本。调用方不用先查什么高度再传下来。
 - `get(id)` / `get_many(ids)`：以该区块为锚点查事件 / 状态快照。`get_many` 与入参等长、顺序对应，没查到的位置是 `None`。
-- `get_block_rows(block)`：取某高度整块所有行。它问的往往不是表对象绑的那个块，所以块还是显式传。
+- `get_block_rows(block)`：取某高度整块所有行。它问的往往不是表对象绑的那个块，所以块还是显式传。**只能在 Notebook 里用**：Function 里调用会被 BlockX 在运行前拒绝，Function 里改用 `get` / `get_many` 按 id 读，或把这张表设成 Pipeline 的 source，让行作为函数入参传进来。
 - `get_consensus_height()`：这张表的共识高度（从 `start_height` 起每块都处理完了的那个高度）。服务端算，答 `0` = 还没共识。
 - `write(rows, block_id)`：按区块**原子**写入。只给区块 id 就够了——高度和时间戳由服务端查出来，并盖到每一行的三个保留列上。
 - `batch_write(rows, bundle_id)`：按 `bundle`（`int64` 高度区间标识）**原子**写入一批行。行数据**不走 gRPC**——SDK 直传 S3（服务端签的 presigned url），再通知服务端异步导入；返回 `True` 只代表 job 提交成功。前提是目标表已有服务端建好的 `<表名>._write` 表。

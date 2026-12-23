@@ -12,7 +12,7 @@ from google.protobuf import any_pb2
 from blockdb._grpc_client import backpressure
 
 import common_pb2  # noqa: E402  # importable once blockdb._grpc_client has run
-import rpc_status_pb2  # noqa: E402
+from google.rpc import error_details_pb2, status_pb2  # noqa: E402
 
 QUEUE_OVERLOAD = common_pb2.BIZ_ERROR_CODE_QUEUE_OVERLOAD
 
@@ -21,7 +21,7 @@ def biz_trailer(code, biz, details):
     """The grpc-status-details-bin trailer blockDB sends: a google.rpc.Status holding a BizError."""
     detail = any_pb2.Any()
     detail.Pack(common_pb2.BizError(code=biz))
-    status = rpc_status_pb2.RpcStatus(code=code.value[0], message=details, details=[detail])
+    status = status_pb2.Status(code=code.value[0], message=details, details=[detail])
     return (("grpc-status-details-bin", status.SerializeToString()),)
 
 
@@ -114,7 +114,7 @@ def test_reads_the_tag_exactly_as_blockdb_sends_it():
                 b"\x12\x02\x08\x01")
     err = FakeRpcError(grpc.StatusCode.INVALID_ARGUMENT, "invalid read query")
     err._trailer = (("grpc-status-details-bin", captured),)
-    assert backpressure._biz_code(err) == common_pb2.BIZ_ERROR_CODE_INVALID_ARGUMENT
+    assert backpressure._rpc_detail(err).code == common_pb2.BIZ_ERROR_CODE_INVALID_ARGUMENT
 
 
 def test_legacy_channel_without_trailer_support():
@@ -125,13 +125,28 @@ def test_legacy_channel_without_trailer_support():
         def details(self):
             return "async queue table memory limit exceeded"
 
-    assert backpressure._biz_code(NoTrailers()) is None
+    assert backpressure._rpc_detail(NoTrailers()) is None
     assert backpressure.classify(NoTrailers()) is backpressure._WRITE_QUEUE_FULL
+
+
+@pytest.mark.parametrize("domain,reason,code,wait", [
+    ("proxy", "INSTANCE_RATE_LIMITED", grpc.StatusCode.FAILED_PRECONDITION, True),
+    ("proxy", "ACCOUNT_THROTTLED", grpc.StatusCode.RESOURCE_EXHAUSTED, False),
+    ("proxy", "INSTANCE_RATE_LIMITED", grpc.StatusCode.RESOURCE_EXHAUSTED, False),
+    ("other", "INSTANCE_RATE_LIMITED", grpc.StatusCode.FAILED_PRECONDITION, False),
+    ("proxy", "UNKNOWN", grpc.StatusCode.FAILED_PRECONDITION, False),
+])
+def test_proxy_detail_overrides_wording(domain, reason, code, wait):
+    err = FakeRpcError(code, "a new message" if wait else "rate limit exceeded")
+    st = status_pb2.Status(code=code.value[0], message=err.details())
+    st.details.add().Pack(error_details_pb2.ErrorInfo(reason=reason, domain=domain))
+    err._trailer = (("grpc-status-details-bin", st.SerializeToString()),)
+    assert backpressure.classify(err) is (backpressure._PROXY_RATE_LIMIT if wait else None)
 
 
 def test_invalid_status_does_not_fall_back_to_the_message():
     err = queue_full()
-    status = rpc_status_pb2.RpcStatus(code=err.code().value[0], message=err.details())
+    status = status_pb2.Status(code=err.code().value[0], message=err.details())
     status.details.add().Pack(common_pb2.WriteResult())
     err._trailer = (("grpc-status-details-bin", status.SerializeToString()),)
     assert backpressure.classify(err) is None

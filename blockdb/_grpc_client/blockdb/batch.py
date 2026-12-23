@@ -364,9 +364,22 @@ _COMMIT_TRANSIENT = frozenset({
     grpc.StatusCode.INTERNAL,
 })
 # A retry can find the first attempt did land after all (only its answer was lost) and the import
-# has already picked the job up. The server then refuses with "... in state running" (or succeed /
-# failed): the commit happened, so that is a success. cancelled / expired are not.
+# has already picked the job up. Code 22 reports this in job_status. Older servers
+# only include the state in the message. This confirms submission, not job success.
 _COMMIT_LANDED = re.compile(r"in state (running|succeed|failed)\b")
+
+
+def _commit_landed(err):
+    detail = backpressure._rpc_detail(err)
+    if isinstance(detail, common_pb2.BizError):
+        if detail.code == common_pb2.BIZ_ERROR_CODE_BATCH_JOB_STATE_CONFLICT:
+            return detail.job_status in ("running", "succeed", "failed")
+        if detail.code != common_pb2.BIZ_ERROR_CODE_QUERY_REJECTED:
+            return False
+    elif detail is not None:
+        return False
+    # Older servers used QUERY_REJECTED or no marker for job state errors.
+    return bool(_COMMIT_LANDED.search(err.details() or ""))
 
 
 def commit_write_job(table_id: str, job_id: str, row_count: int) -> str:
@@ -383,7 +396,7 @@ def commit_write_job(table_id: str, job_id: str, row_count: int) -> str:
             return _stub().CommitWriteJob(req).job_id
         except grpc.RpcError as e:
             if (attempt > 1 and e.code() == grpc.StatusCode.FAILED_PRECONDITION
-                    and _COMMIT_LANDED.search(e.details() or "")):
+                    and _commit_landed(e)):
                 return job_id
             if e.code() not in _COMMIT_TRANSIENT or attempt == _COMMIT_ATTEMPTS:
                 raise
