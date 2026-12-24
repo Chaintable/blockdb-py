@@ -19,7 +19,9 @@ always aligned; splitting it into several subscriptions is how you say "do not a
 **counting the head itself** -- `lookback=100` starts at `head - 99`. The server resolves it per
 table against that table's own chain and screens the replay back to it. `lookback=0` is live only.
 Note the server's replay window is one hour whatever the block count says, so a lookback reaching
-further back than that is rejected outright rather than silently shortened.
+further back than that is rejected. A lookback the caller passed raises; the default one is
+shortened until the server accepts it, because on a slow or stalled chain 100 blocks can span more
+than an hour and the caller never asked for that number.
 
 **What the underlying stream does**, and why the alignment state machine is
 written to tolerate it:
@@ -107,7 +109,7 @@ class Subscribe:
     COMMITTED = KIND_COMMITTED
     READABLE = KIND_READABLE
 
-    def __init__(self, tables=None, requires=None, lookback=DEFAULT_LOOKBACK, readiness=RowsReady):
+    def __init__(self, tables=None, requires=None, lookback=None, readiness=RowsReady):
         """`tables` are the sources a height has to appear in; `requires` are the tables that have
         to have reached consensus at that height before it is emitted.
 
@@ -118,6 +120,9 @@ class Subscribe:
         `lookback` is a number of blocks, **counting the chain head itself**: 100 starts at
         `head - 99`. 0 tails live only. Every table's window is resolved against its own chain, so
         subscribing to tables on different chains still means "the last N blocks of each".
+        Left out, it is DEFAULT_LOOKBACK, shortened when those blocks reach back further than the
+        server replays (one hour). A number passed here is never shortened: the server refusing it
+        raises.
 
         `readiness` is `RowsReady` by default: the server announces a block as READABLE as soon as
         its rows can be read, ahead of the committed announcement, and both feed the alignment -- so
@@ -128,7 +133,8 @@ class Subscribe:
         """
         self.tables = _as_names(tables, "tables")
         self.requires = _as_names(requires, "requires")
-        self.lookback = int(lookback)
+        self._default_lookback = lookback is None
+        self.lookback = DEFAULT_LOOKBACK if lookback is None else int(lookback)
         if self.lookback < 0:
             raise ValueError(f"lookback is a number of blocks and cannot be negative: {lookback}")
         if not isinstance(readiness, Readiness):
@@ -289,6 +295,7 @@ class Subscribe:
         table_ids = self._table_ids()
         wait = RECONNECT_MIN_S
         last_log = 0.0
+        asked = None     # the default lookback the server refused, until what it was cut to is reported
         muted = 0        # reconnects that happened quietly since the last log line (very frequent when the server ends a stream per event)
         try:
             while not self._stop.is_set():
@@ -309,6 +316,9 @@ class Subscribe:
                         if ev.created_at and kind == KIND_COMMITTED:
                             start = self._cursor = ev.created_at   # resume after the last event
                         wait = RECONNECT_MIN_S      # an event means this connection is fine, reset the backoff
+                        if asked is not None:
+                            _log_shortened(asked, self.lookback)
+                            asked = None
                         if kind == KIND_READABLE and self.readiness is Committed:
                             continue
                         if kind not in (KIND_COMMITTED, KIND_READABLE):
@@ -318,6 +328,18 @@ class Subscribe:
                 except Exception as e:   # noqa: BLE001 -- any exception only means "this connection is gone"
                     if self._stop.is_set():
                         break            # we cancelled it ourselves, this is not a fault
+                    if (self._default_lookback and start is None and self.lookback
+                            and _beyond_replay_window(e)):
+                        # Nobody chose this number, and raising would only restart the caller into
+                        # the same refusal until the chain speeds up. The server resolves a block
+                        # count per table, so a smaller count is the one thing that is right for
+                        # every table; no backoff, the refusal is immediate.
+                        asked = asked or self.lookback
+                        self.lookback = self.lookback * 3 // 4
+                        if not self.lookback:
+                            _log_shortened(asked, 0)   # live only: the first event may be far off
+                            asked = None
+                        continue
                     if _rejected_request(e) and start is None and self.lookback:
                         # The server refused the **lookback** -- the caller named a window it
                         # cannot serve (a block count reaching past the one-hour replay window).
@@ -385,6 +407,19 @@ def _rejected_request(e) -> bool:
         return isinstance(e, grpc.RpcError) and e.code() == grpc.StatusCode.INVALID_ARGUMENT
     except Exception:   # grpc not installed / no code available: treat it as an ordinary fault
         return False
+
+
+def _beyond_replay_window(e) -> bool:
+    """The server refused a lookback for reaching back further than it replays. Told apart by the
+    config key it names: other INVALID_ARGUMENTs (a bad table id, say) fail at any lookback."""
+    return _rejected_request(e) and "subscribe.max_lookback" in str(e)
+
+
+def _log_shortened(asked, got):
+    replay = f"replaying the last {got} blocks" if got else "listening to new blocks only"
+    print(f"[subscribe] the default lookback of {asked} blocks reaches back further than the server "
+          f"replays (one hour) -> {replay}; backfill older blocks by height if you need them",
+          flush=True)
 
 
 def _as_names(value, field: str) -> list:

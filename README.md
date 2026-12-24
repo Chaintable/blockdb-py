@@ -174,7 +174,8 @@ sub.close()
   lookback 5000 on table "chain.event.eth" reaches back to ... (16h55m ago),
   beyond the 1h0m0s subscribe.max_lookback
   ```
-  这个错**会抛给你**，SDK 不会偷偷降级成"只听新块"——你要的窗口拿不到，必须让你知道，要么调小 lookback，要么用 `pipe.backfill(...)` 补那一段。
+  你**自己传的** lookback 被拒，这个错**会抛给你**，SDK 不会偷偷降级成"只听新块"——你要的窗口拿不到，必须让你知道，要么调小 lookback，要么用 `pipe.backfill(...)` 补那一段。
+  **没传 lookback**（用默认的 100）时不抛：慢链或刚停过的链上 100 块可能就超过 1 小时，SDK 会自动减少块数直到服务端接受（最少减到 0，即只听新块），并打一行 `[subscribe] the default lookback of 100 blocks ...` 日志说明实际回放多少块。更早的块不会回放，需要的话自己按高度补。
 - `Subscribe` 内部有重连机制：**不管是报错断开还是服务端把 stream 正常收尾**（空闲超时 / 重启 / rebalance 都会），都会退避重连并带上最新游标；`listen()` 是长驻的，只有你 `close()` 或关掉生成器才结束。直接 `for event in sub.listen():` 即可，不需要自己写 try/except 重试。
   - 要从别的线程叫停（比如主线程正卡在等事件、想切去补历史），调 `sub.close()`。
   - 重连带的是**游标**（不是 lookback，那个只在第一次连接用）。断流期间的事件由服务端回放补上，但回放窗口同样只有 1 小时，游标更老会被拒，所以重连前会把它夹到 30 分钟以内——**断流超过半小时的那部分块会漏**，要求不漏就得自己按高度补洞。
@@ -539,7 +540,7 @@ BlockDB 是 ChainTable 专为链上数据设计的**逻辑多模型数据库**�
 
 状态机内建在 `Subscribe` 里（不再有单独的 `Aligned` 类）：`tables` 全部在高度 H ready **且** 每个 `requires` 共识高度 ≥ H 才放行该 H 的 `WorldStateReadyEvent`，每个高度只 yield 一次。**共识高度**直接问服务端（`EventTable.get_consensus_height()` / `GetConsensusHeight` rpc），SDK 不自己扫 `_height` 区间表；服务端答 0 = 还没共识（没处理过，或覆盖没从 `start_height` 起）。
 
-起点由 `lookback`（区块数，含锚点块，默认 100）决定，只在第一次连接生效；之后重连走内部游标。要原始的、不对齐不去重的按表事件用 `listen_events()`。
+起点由 `lookback`（区块数，含锚点块，默认 100，超出 1 小时回放窗口时默认值会自动减小）决定，只在第一次连接生效；之后重连走内部游标。要原始的、不对齐不去重的按表事件用 `listen_events()`。
 
 ### TimeTable —— 物理时间维度
 

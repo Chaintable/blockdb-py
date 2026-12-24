@@ -305,7 +305,7 @@ class _Rejecting:
 _REJECTION = "lookback 5000 ... beyond the 1h0m0s subscribe.max_lookback"
 
 
-def _fake_invalid_argument():
+def _fake_invalid_argument(message=_REJECTION):
     """A real grpc error's str() carries the details; so does this one, or the test could not tell
     whether the message gets through."""
     import grpc
@@ -315,10 +315,10 @@ def _fake_invalid_argument():
             return grpc.StatusCode.INVALID_ARGUMENT
 
         def details(self):
-            return _REJECTION
+            return message
 
         def __str__(self):
-            return f"status = INVALID_ARGUMENT\n\tdetails = {_REJECTION!r}"
+            return f"status = INVALID_ARGUMENT\n\tdetails = {message!r}"
 
     return _E()
 
@@ -334,6 +334,57 @@ def test_a_rejected_lookback_raises_instead_of_silently_going_live_only(monkeypa
         next(sub.listen_events())
     assert "max_lookback" in str(excinfo.value)
     assert len(rec.calls) == 1               # no silent retry
+
+
+class _Window:
+    """Refuses any lookback above `limit`, the way the server refuses one older than an hour."""
+
+    def __init__(self, limit, message=_REJECTION):
+        self.limit, self.message, self.calls = limit, message, []
+
+    def subscribe_l2(self, tables, start_at=None, on_call=None, lookback=None):
+        self.calls.append({"start_at": start_at, "lookback": lookback})
+        if lookback is not None and lookback > self.limit:
+            raise _fake_invalid_argument(self.message)
+        yield _Ev("t", 5, int(time.time()))
+
+
+@pytest.mark.parametrize("limit, accepted", [(100, 100), (70, 56), (1, 1), (0, 0)])
+def test_the_default_lookback_is_shortened_until_the_server_takes_it(monkeypatch, capsys, limit,
+                                                                     accepted):
+    """lens, 2026-12-21: about 70 blocks an hour, so the default 100 was refused and every restart
+    crashed on it again."""
+    import blockdb._block_table.subscribe as m
+    server = _Window(limit)
+    monkeypatch.setattr(m, "_client", server)
+    began = time.monotonic()
+    assert len(_drain(Subscribe(tables="t"), 1)) == 1
+    assert time.monotonic() - began < 1            # a refusal is not a fault: no backoff
+    assert server.calls[0]["lookback"] == 100      # the full default is always asked for first
+    assert server.calls[-1] == {"start_at": None, "lookback": accepted}
+    lines = [x for x in capsys.readouterr().out.splitlines() if "default lookback" in x]
+    assert len(lines) == (0 if accepted == 100 else 1)
+    if lines:
+        assert (f"last {accepted} blocks" if accepted else "new blocks only") in lines[0]
+
+
+def test_passing_100_explicitly_is_not_the_default(monkeypatch):
+    import blockdb._block_table.subscribe as m
+    server = _Window(70)
+    monkeypatch.setattr(m, "_client", server)
+    with pytest.raises(Exception, match="max_lookback"):
+        next(Subscribe(tables="t", lookback=100).listen_events())
+    assert len(server.calls) == 1
+
+
+def test_another_invalid_argument_still_raises_with_the_default_lookback(monkeypatch):
+    """A bad table id fails at any lookback, so shortening it would hide the error."""
+    import blockdb._block_table.subscribe as m
+    server = _Window(-1, message="invalid table id")
+    monkeypatch.setattr(m, "_client", server)
+    with pytest.raises(Exception, match="invalid table id"):
+        next(Subscribe(tables="t").listen_events())
+    assert len(server.calls) == 1
 
 
 def test_a_rejected_cursor_does_drop_to_live_only(monkeypatch):
