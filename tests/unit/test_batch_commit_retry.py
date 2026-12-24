@@ -11,6 +11,7 @@ from pathlib import Path
 
 import grpc
 import pytest
+from google.rpc import status_pb2
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -88,6 +89,27 @@ def test_a_wrong_state_on_the_first_attempt_is_not_mistaken_for_success(commits)
     with pytest.raises(grpc.RpcError):
         batch.commit_write_job("demo.t", "j1", 10)
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("state,landed", [
+    ("running", True), ("succeed", True), ("failed", True),
+    ("expired", False), ("cancelled", False), ("unknown", False),
+])
+def test_recommit_uses_job_status(commits, state, landed):
+    script, calls, _ = commits
+    # The message deliberately contradicts the structured status.
+    err = in_state("expired" if landed else "running")
+    st = status_pb2.Status(code=err.code().value[0], message=err.details())
+    st.details.add().Pack(batch.common_pb2.BizError(
+        code=batch.common_pb2.BIZ_ERROR_CODE_BATCH_JOB_STATE_CONFLICT, job_status=state))
+    err.trailing_metadata = lambda: (("grpc-status-details-bin", st.SerializeToString()),)
+    script.extend([FakeRpcError(grpc.StatusCode.INTERNAL), err])
+    if landed:
+        assert batch.commit_write_job("demo.t", "j1", 10) == "j1"
+    else:
+        with pytest.raises(grpc.RpcError):
+            batch.commit_write_job("demo.t", "j1", 10)
+    assert len(calls) == 2 and calls[0] == calls[1]
 
 
 def test_a_real_error_raises_at_once(commits):

@@ -12,8 +12,8 @@ public method that reaches the server runs under `explained(...)`, which re-rais
 `BlockDBRpcError`: the same status, prefixed with `TimeTable.write on price.price.hood`, and for
 the failures that have a known remedy, the remedy.
 
-Only the message changes. `BlockDBRpcError` is a `grpc.RpcError` whose `code()` / `details()` are
-the original's, so code that catches `grpc.RpcError` and matches on the status (blockx-py does)
+Only the message changes. `BlockDBRpcError` is a `grpc.RpcError` whose `code()` / `details()` /
+`trailing_metadata()` are the original's, so code that catches `grpc.RpcError` and matches on the status (blockx-py does)
 behaves exactly as before; the original stays reachable as `__cause__`.
 """
 
@@ -21,9 +21,11 @@ import functools
 import re
 
 import grpc
+from google.rpc import error_details_pb2
 
 from blockdb._grpc_client import backpressure as _backpressure
 from blockdb._grpc_client import connection as _connection
+import common_pb2
 
 
 class BlockDBRpcError(grpc.RpcError):
@@ -38,6 +40,10 @@ class BlockDBRpcError(grpc.RpcError):
 
     def details(self):
         return self.cause.details()
+
+    def trailing_metadata(self):
+        # Carries blockDB's BizError, so a wrapped error is classified like the original.
+        return self.cause.trailing_metadata()
 
     def __str__(self):
         return self.args[0]
@@ -114,15 +120,23 @@ def _explain(api: str, err, count, waited: bool):
     """The plain-words reason and remedy for *err*, or None when there is nothing to add."""
     code = err.code()
     details = err.details() or ""
+    detail = _backpressure._rpc_detail(err)
+    if (code == grpc.StatusCode.INVALID_ARGUMENT and isinstance(detail, common_pb2.BizError)
+            and detail.code == common_pb2.BIZ_ERROR_CODE_WRITE_REQUEST_TOO_LARGE):
+        advice = _SPLIT_ADVICE.get(api, "Reduce the size of this write.")
+        return "this write cannot fit even in an empty server queue. " + advice.format(per_call="")
     if code == grpc.StatusCode.RESOURCE_EXHAUSTED:
-        reason = _too_large(api, err, count)
-        if reason:
-            return reason
-        m = _THROTTLED.search(details)
-        if m:
-            return (f"this account has used up its allowance of {m.group(1)} calls on "
-                    f"{m.group(2)} for now. The SDK does not wait this out; call less often, or "
-                    f"retry later.")
+        if isinstance(detail, error_details_pb2.ErrorInfo) and detail.reason == "ACCOUNT_THROTTLED":
+            return "this account has used up its allowance for now. Call less often or retry later."
+        if detail is None:
+            reason = _too_large(api, err, count)
+            if reason:
+                return reason
+            m = _THROTTLED.search(details)
+            if m:
+                return (f"this account has used up its allowance of {m.group(1)} calls on "
+                        f"{m.group(2)} for now. The SDK does not wait this out; call less often, or "
+                        f"retry later.")
     signal = _backpressure.classify(err)
     name = signal.name if signal else None
     if name == _backpressure._PROXY_RATE_LIMIT.name:
@@ -132,6 +146,8 @@ def _explain(api: str, err, count, waited: bool):
                        f"default {signal.default_budget_s:.0f}s, 0 = wait forever)")
         return reason + ". Make fewer, larger calls (get_many over get) or use fewer threads."
     if name == _backpressure._WRITE_QUEUE_FULL.name:
+        if code == grpc.StatusCode.UNAVAILABLE:
+            return "the server's write queue is unavailable. Retry when the service recovers."
         return ("the server's write queue for this table stayed full until the SDK's wait budget "
                 f"ran out ({signal.budget_env}, default {signal.default_budget_s:.0f}s, 0 = wait "
                 "forever). Nothing was written. Write this table from fewer threads at once; "

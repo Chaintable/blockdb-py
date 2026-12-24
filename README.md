@@ -402,8 +402,12 @@ rows = [events.get(i) for i in ids]
 
 | 谁拦的 | 长什么样 | 多久放开 | 等待上限（env） |
 |---|---|---|---|
-| **proxy 每秒名额**：每个 instance 每秒 100 次批量调用 | `FAILED_PRECONDITION: rate limit exceeded` | 10 毫秒 | `BLOCKDB_RATE_LIMIT_WAIT_S`（默认 300 秒） |
-| **服务端写队列积压**：这张表的异步写队列满了 | `RESOURCE_EXHAUSTED: async queue ... limit exceeded`，时间表还可能是 `RESOURCE_EXHAUSTED: time write buffer ... limit exceeded` | 几秒到几分钟 | `BLOCKDB_WRITE_QUEUE_WAIT_S`（默认 600 秒） |
+| **proxy 实例限速** | `FAILED_PRECONDITION`，`ErrorInfo` 的 `domain` 为 `proxy`，`reason` 为 `INSTANCE_RATE_LIMITED` | 10 毫秒 | `BLOCKDB_RATE_LIMIT_WAIT_S`（默认 300 秒） |
+| **写队列积压或停用** | `RESOURCE_EXHAUSTED` 配业务码 4，或 `UNAVAILABLE` 配业务码 8 | 等待容量释放或服务恢复 | `BLOCKDB_WRITE_QUEUE_WAIT_S`（默认 600 秒） |
+
+单次请求大到空队列也放不下时，服务端返回 `INVALID_ARGUMENT` 和业务码 9。SDK 立即报错，提示如何减小请求。区块写入必须保持区块完整。Proxy 的 `ACCOUNT_THROTTLED` 表示账号额度受限，SDK 也会直接报告。
+
+旧服务端没有结构化明细时，SDK 仍识别旧版的限速和队列积压文字。旧版业务码 4 可能包含超大请求，SDK 无法可靠区分，可能等到预算耗尽。
 
 设 `0` = 一直等。**等过了上限还没放开，就原样抛出上面那个错误**（错误码不变，你原来 `except` 的写法照旧生效）——那种情况已经不是"慢一点"，多半是服务端真卡住了，报出来比干等着强。等超过 5 秒会往 stderr 打一行提示，免得看起来像卡死。
 

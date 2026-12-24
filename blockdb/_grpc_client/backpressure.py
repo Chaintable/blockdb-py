@@ -6,27 +6,28 @@ was malformed, and -- this is what makes waiting correct rather than merely conv
 **neither wrote anything**. Both are decided before the request reaches the code that would have
 done the work, so a retry is not a second write and not a duplicate job.
 
-    1. The proxy's per-instance rate limit  FAILED_PRECONDITION "rate limit exceeded"
+    1. The proxy's per-instance rate limit  FAILED_PRECONDITION + proxy INSTANCE_RATE_LIMITED
        100 requests/s per instance, per RPC, burst 1 (proxy/ingress/internal/blockdb/*.go). Rejected
        in the proxy before forwarding. Refills in 10ms, so this one clears while you blink.
 
-    2. blockDB's async write queue        RESOURCE_EXHAUSTED "async queue ... limit exceeded"
-                                          RESOURCE_EXHAUSTED "time write buffer ... limit exceeded"
+    2. blockDB's write backlog            RESOURCE_EXHAUSTED + BizError QUEUE_OVERLOAD
        UpsertRows / UpsertTimeRows / UpsertBlock are asynchronous: the server parks the request in
-       memory and a small pool of workers drains it into TiDB. Time rows with binary ids go to a
-       per-table time write buffer (timewrite.timeBuffer.add) instead of the async queue
-       (asyncqueue.Enqueue); both are metered in bytes and **per table**, and both reject the
-       whole request before keeping any of it. So the limit is a backlog signal -- the table is
-       being written faster than it is being flushed. Draining takes seconds to minutes, not
-       milliseconds, and the quota is shared by everyone writing that table, not just this
-       instance.
+       memory (the async queue, or for binary-id time rows the time write buffer) and a small pool
+       of workers drains it into TiDB. Both are metered in bytes and **per table**, so the limit
+       is a backlog signal -- the table is being written faster than it is being flushed.
+       Draining takes seconds to minutes, not milliseconds, and the quota is shared by everyone
+       writing that table, not just this instance. An unavailable queue (8) uses the same
+       wait budget. A write too large for an empty queue (9) fails immediately.
 
-**Match on the message, never on the code alone.** Every code here is shared with failures that
-are permanent: RESOURCE_EXHAUSTED also carries the account's paid rate window ("throttled for
-<op> on service <svc>") and a backend's capacity ("all candidates rejected"), FAILED_PRECONDITION
-also carries a dead slot ("slot not in ALLOCATED state"). Retrying those for minutes would be
-much worse than reporting them, so an unrecognised message always propagates on the spot --
-including the account's window, which is a usage decision and not this module's business.
+**Never match on the code alone.** Every code here is shared with failures that are permanent:
+RESOURCE_EXHAUSTED also carries the account's paid rate window ("throttled for <op> on service
+<svc>") and a backend's capacity ("all candidates rejected"), FAILED_PRECONDITION also carries a
+dead slot ("slot not in ALLOCATED state"). Retrying those for minutes would be much worse than
+reporting them, so anything unrecognised propagates on the spot -- including the account's
+window, which is a usage decision and not this module's business.
+
+Use BizError for blockDB and ErrorInfo with domain "proxy" for proxy rejections. Only
+unmarked errors and the old ambiguous QUEUE_OVERLOAD use legacy wording.
 
 ## Why a shared gate and not just a retry loop
 
@@ -61,17 +62,16 @@ import time
 from typing import NamedTuple, Optional, Tuple
 
 import grpc
+from google.protobuf.message import DecodeError
+from google.rpc import error_details_pb2, status_pb2
+
+import common_pb2  # noqa: E402  # importable once blockdb._grpc_client has run
 
 
 class _Signal(NamedTuple):
     """One kind of "slow down", and how patient to be about it."""
 
     name: str
-    code: grpc.StatusCode
-    # The signal matches when every fragment of any one group appears in the (lowercased) status
-    # details. Several fragments is how "async queue ... limit exceeded" stays distinct from the
-    # same queue's "async queue is draining", which is a shutting-down server and not a backlog.
-    markers: Tuple[Tuple[str, ...], ...]
     min_wait_s: float       # first pause after a rejection; the gate doubles from here
     max_wait_s: float       # ceiling for that pause
     budget_env: str
@@ -85,8 +85,6 @@ class _Signal(NamedTuple):
 
 _PROXY_RATE_LIMIT = _Signal(
     name="proxy rate limit",
-    code=grpc.StatusCode.FAILED_PRECONDITION,
-    markers=(("rate limit exceeded",),),
     # One refill interval is 10ms, so that is the shortest wait worth taking. The ceiling was
     # measured with 16 threads x 20 single-row upserts through the proxy: cap 0.2s = 75 rows/s at
     # 3.9 rejected calls per row, cap 0.5s = 65/s at 2.9, cap 1s = 60/s at 2.7. 0.5s is the knee.
@@ -101,10 +99,6 @@ _PROXY_RATE_LIMIT = _Signal(
 
 _WRITE_QUEUE_FULL = _Signal(
     name="server write queue",
-    code=grpc.StatusCode.RESOURCE_EXHAUSTED,
-    # The time write buffer is the same backlog for binary-id time rows; its "is draining" is,
-    # like the queue's, a server going away and stays unmatched.
-    markers=(("async queue", "limit exceeded"), ("time write buffer", "limit exceeded")),
     # A queue drains at the speed of a couple of workers writing TiDB, so sub-second retries are
     # pure waste here; start at a fifth of a second and allow pauses up to five. The budget is
     # minutes because the realistic caller is a long backfill, for which waiting out a backlog is
@@ -121,15 +115,73 @@ _WRITE_QUEUE_FULL = _Signal(
 _SIGNALS = (_PROXY_RATE_LIMIT, _WRITE_QUEUE_FULL)
 
 
+_STATUS_DETAILS_KEY = "grpc-status-details-bin"
+_LEGACY_SHUTDOWN = {
+    "async queue is draining", "async queue is closed", "time write buffer is draining",
+}
+_LEGACY_OVERLOAD = {
+    "async queue capacity limit exceeded",
+    "async queue memory limit exceeded",
+    "async queue table capacity limit exceeded",
+    "async queue table memory limit exceeded",
+    "time write buffer memory limit exceeded",
+    "time write buffer table memory limit exceeded",
+}
+
+
+# A malformed or unknown detail must not enable legacy message-based retries.
+_UNKNOWN_DETAIL = object()
+
+
+def _rpc_detail(err):
+    """Return a BlockDB or proxy detail. Only a missing trailer returns None."""
+    try:
+        metadata = err.trailing_metadata() or ()
+    except (AttributeError, NotImplementedError):
+        return None
+    for key, value in metadata:
+        if key != _STATUS_DETAILS_KEY:
+            continue
+        try:
+            status = status_pb2.Status.FromString(value)
+            if status.code != err.code().value[0] or status.message != err.details():
+                return _UNKNOWN_DETAIL
+            for detail in status.details:
+                biz = common_pb2.BizError()
+                if detail.Unpack(biz):
+                    return biz
+                info = error_details_pb2.ErrorInfo()
+                if detail.Unpack(info) and info.domain == "proxy":
+                    return info
+        except (DecodeError, TypeError, ValueError):
+            pass
+        return _UNKNOWN_DETAIL
+    return None
+
+
 def classify(err) -> Optional[_Signal]:
-    """The backpressure signal *err* carries, or None if it is a real error to report."""
+    """Return a wait policy only for a known rejection before admission."""
     if not isinstance(err, grpc.RpcError):
         return None
-    details = (err.details() or "").lower()
-    for signal in _SIGNALS:
-        if err.code() == signal.code and any(all(m in details for m in group)
-                                             for group in signal.markers):
-            return signal
+    proxy, queue = _SIGNALS
+    code = err.code()
+    detail = _rpc_detail(err)
+    if isinstance(detail, common_pb2.BizError):
+        if code == grpc.StatusCode.UNAVAILABLE and detail.code == common_pb2.BIZ_ERROR_CODE_QUEUE_UNAVAILABLE:
+            return queue
+        if (code == grpc.StatusCode.RESOURCE_EXHAUSTED
+                and detail.code == common_pb2.BIZ_ERROR_CODE_QUEUE_OVERLOAD
+                and (err.details() or "").lower() not in _LEGACY_SHUTDOWN):
+            return queue
+    elif isinstance(detail, error_details_pb2.ErrorInfo):
+        if code == grpc.StatusCode.FAILED_PRECONDITION and detail.reason == "INSTANCE_RATE_LIMITED":
+            return proxy
+    elif detail is None:
+        message = (err.details() or "").lower()
+        if code == grpc.StatusCode.FAILED_PRECONDITION and message == "rate limit exceeded":
+            return proxy
+        if code == grpc.StatusCode.RESOURCE_EXHAUSTED and message in _LEGACY_OVERLOAD:
+            return queue
     return None
 
 
