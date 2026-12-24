@@ -396,20 +396,21 @@ for rid, row in zip(ids, rows):
 rows = [events.get(i) for i in ids]
 ```
 
-### 写太快会怎样：两种"慢一点"信号
+### 写太快会怎样
 
-写入路径上有两个地方会说"你发太快了，等一下"。**两个都不是出错，也都没写进去任何东西**——都是在真正动手写之前就被挡回来的，所以重试不会写重、不会建重复 job。**SDK 会自己等、自己重发，你的代码看不到报错**，只会觉得"跑得比我发得慢"。
+在线写入被拒时，SDK 结合 gRPC 状态和 BlockDB 业务码或 Proxy 的限流原因判断是否重试。下列情况都发生在请求入队前。
 
-| 谁拦的 | 长什么样 | 多久放开 | 等待上限（env） |
-|---|---|---|---|
-| **proxy 每秒名额**：每个 instance 每秒 100 次批量调用 | `FAILED_PRECONDITION: rate limit exceeded` | 10 毫秒 | `BLOCKDB_RATE_LIMIT_WAIT_S`（默认 300 秒） |
-| **服务端写队列积压**：这张表的异步写队列满了 | `RESOURCE_EXHAUSTED: async queue ... limit exceeded`，时间表还可能是 `RESOURCE_EXHAUSTED: time write buffer ... limit exceeded` | 几秒到几分钟 | `BLOCKDB_WRITE_QUEUE_WAIT_S`（默认 600 秒） |
+| 原因 | 错误明细 | SDK 行为 |
+|---|---|---|
+| Proxy 实例限速 | `INSTANCE_RATE_LIMITED` | 按 RPC 退避，`BLOCKDB_RATE_LIMIT_WAIT_S` 默认 300 秒 |
+| 写队列或时间表写缓冲区暂满 | `4` | 按表退避，`BLOCKDB_WRITE_QUEUE_WAIT_S` 默认 600 秒 |
+| 队列正在排空或已关闭 | `8` | 与 4 共用等待上限 |
+| 空队列也放不下单次写入 | `9` | 立即报错。普通表和时间表可以减小批次，整块覆盖写不能拆成多次提交 |
+| Proxy 账号额度耗尽 | `ACCOUNT_THROTTLED` | 立即报错，提示降低调用频率或稍后再试 |
 
-设 `0` = 一直等。**等过了上限还没放开，就原样抛出上面那个错误**（错误码不变，你原来 `except` 的写法照旧生效）——那种情况已经不是"慢一点"，多半是服务端真卡住了，报出来比干等着强。等超过 5 秒会往 stderr 打一行提示，免得看起来像卡死。
+等待上限设为 `0` 表示一直等。等待超过 5 秒会向 stderr 打印提示，达到上限后抛出原 gRPC 状态和错误明细。旧服务端没有返回结构化明细时，SDK 仍按已知报错文字识别队列积压和实例限速。若旧服务端把超大请求也标成 4，SDK 会按队列积压重试。
 
-> **账号额度窗口**（`RESOURCE_EXHAUSTED: throttled for ...`）不在此列，SDK 不替你等：那是按账号算、跟付费挂钩的用量决定，不是"这一瞬间发快了"，照旧原样抛给你。
-
-#### 第二种最值得说：写队列积压
+#### 写队列积压
 
 三种表的在线写 `write(...)`（`NormalTable` / `EventTable`·`StateTable` / `TimeTable`）都是**异步写**：服务端把你这一整个请求先放进内存队列，再由少数几个 worker 慢慢刷进库。队列**按表分配额**，所以这个错误的意思很具体——
 

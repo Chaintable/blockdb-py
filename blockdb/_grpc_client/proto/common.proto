@@ -67,7 +67,20 @@ message WriteResult {
 
 // ========== error codes ==========
 
+enum BizErrorCode {
+  BIZ_ERROR_CODE_UNSPECIFIED             = 0;
+  BIZ_ERROR_CODE_INVALID_ARGUMENT        = 1;
+  BIZ_ERROR_CODE_NOT_FOUND               = 2;
+  BIZ_ERROR_CODE_QUERY_REJECTED          = 3;
+  BIZ_ERROR_CODE_QUEUE_OVERLOAD          = 4;
+  BIZ_ERROR_CODE_WRITE_CONFLICT          = 5;
+  BIZ_ERROR_CODE_INTERNAL                = 6;
+  BIZ_ERROR_CODE_OUT_OF_RANGE            = 7;
+  BIZ_ERROR_CODE_QUEUE_UNAVAILABLE       = 8;
+  BIZ_ERROR_CODE_WRITE_REQUEST_TOO_LARGE = 9;
+}
+
 message BizError {
-  string code = 1;
-  string msg = 2;
+  BizErrorCode code = 1;
+  reserved 2;  // Former string msg.
 }

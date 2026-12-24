@@ -13,6 +13,7 @@ from pathlib import Path
 
 import grpc
 import pytest
+from google.rpc import error_details_pb2, status_pb2
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -28,13 +29,18 @@ from blockdb._grpc_client import backpressure, connection  # noqa: E402
 
 class _TimeWrite(time_pb2_grpc.TimeWriteServiceServicer):
     def __init__(self):
-        self.rejections = []    # details to answer with, one per call, before accepting
+        self.rejections = []    # Legacy messages or (code, message, status trailer).
         self.requests = []
 
     def UpsertTimeRows(self, request, context):
         self.requests.append(request)
         if self.rejections:
-            context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, self.rejections.pop(0))
+            rejection = self.rejections.pop(0)
+            if isinstance(rejection, str):
+                context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, rejection)
+            code, message, payload = rejection
+            context.set_trailing_metadata((("grpc-status-details-bin", payload),))
+            context.abort(code, message)
         return time_pb2.UpsertTimeRowsResponse(result=common_pb2.WriteResult(job_id="j1"))
 
 
@@ -57,6 +63,55 @@ def server(monkeypatch):
 
 ROWS = [{"id": "0x4200000000000000000000000000000000000006", "value": 1.5}]
 TIME_AT = "2026-12-16T13:04:00Z"
+
+
+def rejection(code, detail, message="changed wording"):
+    status = status_pb2.Status(code=code.value[0], message=message)
+    status.details.add().Pack(detail)
+    return code, message, status.SerializeToString()
+
+
+@pytest.mark.parametrize("code, detail", [
+    (grpc.StatusCode.RESOURCE_EXHAUSTED, common_pb2.BizError(code=4)),
+    (grpc.StatusCode.UNAVAILABLE, common_pb2.BizError(code=8)),
+    (grpc.StatusCode.FAILED_PRECONDITION,
+     error_details_pb2.ErrorInfo(domain="proxy", reason="INSTANCE_RATE_LIMITED")),
+])
+def test_retries_by_detail_with_changed_wording(server, code, detail):
+    server.rejections = [rejection(code, detail)]
+    TimeTable("price.price.base").write(ROWS, TIME_AT)
+    assert len(server.requests) == 2
+    assert server.requests[0] == server.requests[1]
+
+
+@pytest.mark.parametrize("code, detail, advice", [
+    (grpc.StatusCode.INVALID_ARGUMENT, common_pb2.BizError(code=9), "split rows"),
+    (grpc.StatusCode.RESOURCE_EXHAUSTED,
+     error_details_pb2.ErrorInfo(domain="proxy", reason="ACCOUNT_THROTTLED"), "account"),
+])
+def test_permanent_rejection_preserves_detail(server, code, detail, advice):
+    server.rejections = [rejection(code, detail, "async queue memory limit exceeded")]
+    with pytest.raises(BlockDBRpcError) as exc:
+        TimeTable("price.price.base").write(ROWS, TIME_AT)
+    assert len(server.requests) == 1
+    assert advice in str(exc.value)
+    assert backpressure.rpc_detail(exc.value) == detail
+
+
+@pytest.mark.parametrize("error", [
+    rejection(grpc.StatusCode.UNAVAILABLE, common_pb2.BizError(code=4)),
+    rejection(grpc.StatusCode.RESOURCE_EXHAUSTED, common_pb2.BizError(code=99),
+              "async queue memory limit exceeded"),
+    rejection(grpc.StatusCode.FAILED_PRECONDITION,
+              error_details_pb2.ErrorInfo(domain="other", reason="INSTANCE_RATE_LIMITED"),
+              "rate limit exceeded"),
+    (grpc.StatusCode.FAILED_PRECONDITION, "rate limit exceeded", b"\xff"),
+])
+def test_untrusted_detail_never_retries_by_message(server, error):
+    server.rejections = [error]
+    with pytest.raises(BlockDBRpcError):
+        TimeTable("price.price.base").write(ROWS, TIME_AT)
+    assert len(server.requests) == 1
 
 
 def test_write_waits_out_a_full_table_buffer(server):
