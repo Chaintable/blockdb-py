@@ -10,7 +10,8 @@ from blockdb._errors import BlockDBRpcError
 from blockdb._grpc_client import blockdb as client
 
 ETH = {"id": "eth", "block_tid": "chain.block.eth", "tx_tid": "chain.tx.eth",
-       "trace_tid": "chain.trace.eth", "event_tid": "chain.event.eth", "state": "ready"}
+       "trace_tid": "chain.trace.eth", "event_tid": "chain.event.eth", "state": "ready",
+       "evm_chain_id": 1, "logo_url": "https://logo/eth.png", "name": "Ethereum"}
 
 
 class FakeRpcError(grpc.RpcError):

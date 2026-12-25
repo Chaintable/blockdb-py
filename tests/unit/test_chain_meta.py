@@ -12,7 +12,8 @@ import chain_meta_pb2
 def _chain(cid, state):
     return chain_meta_pb2.Chain(
         id=cid, block_tid=f"chain.block.{cid}", tx_tid=f"chain.tx.{cid}",
-        trace_tid=f"chain.trace.{cid}", event_tid=f"chain.event.{cid}", state=state)
+        trace_tid=f"chain.trace.{cid}", event_tid=f"chain.event.{cid}", state=state,
+        evm_chain_id=8453, logo_url=f"https://logo/{cid}.png", name=f"Chain {cid}")
 
 
 class _Stub:
@@ -37,7 +38,7 @@ def stub(monkeypatch):
     return s
 
 
-def test_get_chain_returns_tables_and_state(stub):
+def test_get_chain_returns_every_registry_field(stub):
     got = client.get_chain("eth")
     assert stub.requests[0].chain_id == "eth"
     assert got == {
@@ -47,6 +48,9 @@ def test_get_chain_returns_tables_and_state(stub):
         "trace_tid": "chain.trace.eth",
         "event_tid": "chain.event.eth",
         "state": "ready",
+        "evm_chain_id": 8453,
+        "logo_url": "https://logo/eth.png",
+        "name": "Chain eth",
     }
 
 

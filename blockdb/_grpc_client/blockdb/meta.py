@@ -220,6 +220,9 @@ def _chain_to_dict(c) -> dict:
         "trace_tid": c.trace_tid,
         "event_tid": c.event_tid,
         "state": _chain_state_name(c.state),
+        "evm_chain_id": c.evm_chain_id,
+        "logo_url": c.logo_url,
+        "name": c.name,
     }
 
 

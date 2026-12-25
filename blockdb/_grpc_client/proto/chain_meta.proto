@@ -29,6 +29,12 @@ message Chain {
   string trace_tid = 4;
   string event_tid = 5;
   ChainState state = 6;
+  // EVM network number of the chain, such as 1 for eth or 8453 for base.
+  int64 evm_chain_id = 7;
+  // URL of the chain's logo image.
+  string logo_url = 8;
+  // Display name of the chain, such as "Ethereum" for eth or "BNB Chain" for bsc.
+  string name = 9;
 }
 
 message GetChainRequest {
