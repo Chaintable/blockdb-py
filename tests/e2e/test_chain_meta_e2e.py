@@ -22,6 +22,7 @@ def test_list_chains_returns_registered_chains():
     for c in chains:
         assert c["state"] in ("building", "ready", "deprecated")
         assert all(c[k] for k in ("block_tid", "tx_tid", "trace_tid", "event_tid"))
+        assert c["evm_chain_id"] > 0 and c["logo_url"] and c["name"], c["id"]
 
 
 def test_list_chains_filters_by_state():
@@ -33,6 +34,7 @@ def test_list_chains_filters_by_state():
 def test_get_chain_names_existing_block_tables():
     chain = get_chain("eth")
     assert chain["id"] == "eth"
+    assert (chain["evm_chain_id"], chain["name"]) == (1, "Ethereum")
     for key in ("block_tid", "tx_tid", "trace_tid", "event_tid"):
         meta = get_block_table(chain[key])
         assert meta["block_table"]["chain_id"] == "eth"
