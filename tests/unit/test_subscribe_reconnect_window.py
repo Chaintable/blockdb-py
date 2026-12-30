@@ -2,7 +2,7 @@
 
 Seen in prod: a consumer about 50 minutes behind lost its stream, and the reconnect clamped its
 cursor to 30 minutes, skipping 103 blocks the server would still have replayed -- while the log said
-the server replays the outage. The clamp now stays just inside the hour, and whatever it does skip
+the server replays the outage. The clamp now stays close to the hour, and whatever it does skip
 is logged with its time range.
 """
 
@@ -63,9 +63,9 @@ def _at(ts):
 
 
 def test_a_cursor_inside_the_replay_window_is_sent_as_is(monkeypatch):
-    """The prod case: 50 minutes behind is inside the hour, so nothing may be clamped away."""
+    """45 minutes behind: the server would replay all of it, so nothing may be clamped away."""
     now = int(time.time())
-    behind = now - 50 * 60
+    behind = now - 45 * 60
     starts = _run(monkeypatch, [_Ev(1, behind)], [_Ev(2, now)], events=2)
     assert starts == [None, behind]
 

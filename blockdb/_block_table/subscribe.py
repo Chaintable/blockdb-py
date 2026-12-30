@@ -55,7 +55,7 @@ Reconnects carry a `created_at` cursor and the server replays the events from th
 5-minute-old cursor delivers the backlog in well under a second). That cursor is internal -- it
 takes over from `lookback` once the first event has arrived. The server's replay window is one hour
 and an older cursor is rejected outright, so before reconnecting the cursor is clamped to
-CURSOR_MAX_AGE_S, just inside that hour -- the clamped-away blocks are missed, the time range is
+CURSOR_MAX_AGE_S, inside that hour -- the clamped-away blocks are missed, the time range is
 logged once the stream is back, and the caller fills those holes by height (blockx's
 Pipeline.update does that for a block table target).
 """
@@ -78,10 +78,10 @@ RECONNECT_LOG_INTERVAL_S = 60   # densest reconnect logging (do not flood when t
 # (max_lookback, 1h by default) and rejects anything older with INVALID_ARGUMENT. When upstream
 # pauses for hours the cursor stays on the last event and keeps ageing -- without clamping, we
 # could no longer connect by the time upstream recovers, making the reconnect pointless.
-# Everything clamped away is skipped, so stay as close to the hour as is safe: the 5 minutes left
-# only absorb clock skew between us and the server. (At 30min, a consumer 50 minutes behind when
-# the stream broke lost 20 minutes of blocks the server would still have replayed.)
-CURSOR_MAX_AGE_S = 55 * 60
+# Everything clamped away is skipped, so stay close to the hour; the 10 minutes left are margin
+# for clock skew between us and the server. (At 30min, a consumer 50 minutes behind when the
+# stream broke lost 20 minutes of blocks the server would still have replayed.)
+CURSOR_MAX_AGE_S = 50 * 60
 # While heights keep being dropped at the hold cap, listen() repeats its stderr warning this often
 # (the first one is immediate). Only for callers that do not read backlog() / take_dropped().
 DROP_WARN_S = 10 * 60
