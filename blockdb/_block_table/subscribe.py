@@ -55,8 +55,9 @@ Reconnects carry a `created_at` cursor and the server replays the events from th
 5-minute-old cursor delivers the backlog in well under a second). That cursor is internal -- it
 takes over from `lookback` once the first event has arrived. The server's replay window is one hour
 and an older cursor is rejected outright, so before reconnecting the cursor is clamped to
-CURSOR_MAX_AGE_S -- the clamped-away blocks are missed and the caller fills those holes by height
-(blockx's Pipeline.update does that for a block table target).
+CURSOR_MAX_AGE_S, inside that hour -- the clamped-away blocks are missed, the time range is
+logged once the stream is back, and the caller fills those holes by height (blockx's
+Pipeline.update does that for a block table target).
 """
 
 import enum
@@ -76,9 +77,11 @@ RECONNECT_LOG_INTERVAL_S = 60   # densest reconnect logging (do not flood when t
 # How old a reconnect cursor may be. The server has a replay window for start_timestamp
 # (max_lookback, 1h by default) and rejects anything older with INVALID_ARGUMENT. When upstream
 # pauses for hours the cursor stays on the last event and keeps ageing -- without clamping, we
-# could no longer connect by the time upstream recovers, making the reconnect pointless. 30min
-# leaves plenty of margin.
-CURSOR_MAX_AGE_S = 30 * 60
+# could no longer connect by the time upstream recovers, making the reconnect pointless.
+# Everything clamped away is skipped, so stay close to the hour; the 10 minutes left are margin
+# for clock skew between us and the server. (At 30min, a consumer 50 minutes behind when the
+# stream broke lost 20 minutes of blocks the server would still have replayed.)
+CURSOR_MAX_AGE_S = 50 * 60
 # While heights keep being dropped at the hold cap, listen() repeats its stderr warning this often
 # (the first one is immediate). Only for callers that do not read backlog() / take_dropped().
 DROP_WARN_S = 10 * 60
@@ -296,10 +299,16 @@ class Subscribe:
         wait = RECONNECT_MIN_S
         last_log = 0.0
         asked = None     # the default lookback the server refused, until what it was cut to is reported
+        skipped = None   # (from, to) created_at range the clamped cursor jumped over, until reported
         muted = 0        # reconnects that happened quietly since the last log line (very frequent when the server ends a stream per event)
         try:
             while not self._stop.is_set():
-                start = _fresh_enough(start)   # too old a cursor is rejected by the server (see CURSOR_MAX_AGE_S)
+                fresh = _fresh_enough(start)   # too old a cursor is rejected by the server (see CURSOR_MAX_AGE_S)
+                if fresh != start:
+                    # A connection that keeps failing clamps again on every attempt; the gap runs
+                    # from the cursor's first position, not from the previous clamp.
+                    skipped = (skipped[0] if skipped else start, fresh)
+                    start = fresh
                 # lookback only applies to the very first connect. Once an event has arrived the
                 # cursor is what resumes the stream, and replaying the whole window again on every
                 # reconnect would re-deliver blocks the consumer already has.
@@ -319,6 +328,11 @@ class Subscribe:
                         if asked is not None:
                             _log_shortened(asked, self.lookback)
                             asked = None
+                        if skipped is not None:
+                            # Reported once the stream is back rather than at the clamp, because only
+                            # the last clamp before a connection that works knows where the gap ends.
+                            _log_skipped(*skipped)
+                            skipped = None
                         if kind == KIND_READABLE and self.readiness is Committed:
                             continue
                         if kind not in (KIND_COMMITTED, KIND_READABLE):
@@ -369,7 +383,8 @@ class Subscribe:
                 now = time.monotonic()
                 if now - last_log >= RECONNECT_LOG_INTERVAL_S:
                     more = f" ({muted} more reconnects before this)" if muted else ""
-                    cursor = "with a cursor (the server replays the events from the outage)" if start is not None \
+                    cursor = (f"with a cursor (the server replays the outage, up to the last "
+                              f"{CURSOR_MAX_AGE_S // 60} min of it)") if start is not None \
                         else "without a cursor, listening to new blocks only"
                     print(f"[subscribe] {why} -> reconnecting in {wait}s{more}"
                           f" ({len(table_ids)} tables, {cursor})", flush=True)
@@ -413,6 +428,14 @@ def _beyond_replay_window(e) -> bool:
     """The server refused a lookback for reaching back further than it replays. Told apart by the
     config key it names: other INVALID_ARGUMENTs (a bad table id, say) fail at any lookback."""
     return _rejected_request(e) and "subscribe.max_lookback" in str(e)
+
+
+def _log_skipped(frm, to):
+    def at(ts):
+        return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(ts))
+    print(f"[subscribe] the reconnect cursor was more than {CURSOR_MAX_AGE_S // 60} min old (the server "
+          f"replays one hour) -> anything committed from {at(frm)} to {at(to)} was not replayed; "
+          f"backfill those blocks by height if you need them", flush=True)
 
 
 def _log_shortened(asked, got):
