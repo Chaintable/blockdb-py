@@ -29,6 +29,7 @@ from blockdb._column import C, Column
 from blockdb._condition import IF_LARGER, IF_SMALLER
 from blockdb._logical_type import LogicalType, restore_value
 from blockdb._chain import get_chain, list_chains
+from blockdb._removed import module_getattr as _module_getattr
 
 __all__ = [
     "__version__",
@@ -50,3 +51,6 @@ __all__ = [
     "list_chains",
     "get_chain",
 ]
+
+# Old names (Table, BlockTable, Aligned, ...) fail with a message naming their replacement.
+__getattr__ = _module_getattr("blockdb")
