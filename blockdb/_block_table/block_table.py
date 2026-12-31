@@ -19,12 +19,15 @@ that number, which is why the SDK does not look it up and pass it back down.
 
 from blockdb._errors import explained
 from blockdb._grpc_client import blockdb as _client
+from blockdb._removed import BLOCK_TABLE_METHODS, RemovedMethodHints
 from blockdb._rows import require_block_columns as _require_block_columns
 from blockdb._rows import require_uniform_columns as _require_uniform_columns
 
 
-class _BlockTable:
+class _BlockTable(RemovedMethodHints):
     """Shared behaviour of the two block table kinds."""
+
+    _removed_methods = BLOCK_TABLE_METHODS
 
     def __init__(self, table_id: str, block_id: str = None):
         self.name = table_id

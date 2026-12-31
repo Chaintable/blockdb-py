@@ -12,10 +12,13 @@ server's business.
 
 from blockdb._errors import explained
 from blockdb._grpc_client import blockdb as _client
+from blockdb._removed import TIME_TABLE_METHODS, RemovedMethodHints
 from blockdb._time_str import to_rfc3339 as _to_rfc3339
 
 
-class TimeTable:
+class TimeTable(RemovedMethodHints):
+    _removed_methods = TIME_TABLE_METHODS
+
     def __init__(self, table_id: str, time_at=None):
         self.name = table_id
         self.time_at = None if time_at is None else _to_rfc3339(time_at)

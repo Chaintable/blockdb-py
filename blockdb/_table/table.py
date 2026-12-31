@@ -8,15 +8,18 @@ from blockdb._condition import normalize_condition as _normalize_condition
 from blockdb._errors import explained, explained_iter
 from blockdb._grpc_client import blockdb as _client
 from blockdb._query import Query
+from blockdb._removed import NORMAL_TABLE_METHODS, RemovedMethodHints
 from blockdb._rows import require_uniform_columns as _require_uniform_columns
 
 
-class NormalTable:
+class NormalTable(RemovedMethodHints):
     """A plain row table, addressed by its business primary key.
 
     It carries no anchor: unlike the block and time tables, a row here has one current value
     rather than a history to read at some point in the past.
     """
+
+    _removed_methods = NORMAL_TABLE_METHODS
 
     def __init__(self, table_id: str):
         self.name = table_id
