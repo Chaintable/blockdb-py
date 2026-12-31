@@ -48,8 +48,10 @@ NORMAL_TABLE_METHODS = {
 }
 
 BLOCK_TABLE_METHODS = {
-    "get_event": "get(event_id)",
-    "get_state": "get(state_id)",
+    # The block these took as an argument now goes to the constructor; dropping it reads the latest.
+    "get_event": "EventTable(table_id, block_id).get(event_id): pass the block to the constructor",
+    "get_state": "StateTable(table_id, block_id).get(state_id): pass the block to the constructor, "
+                 "or get() reads the latest state",
     "upsert_block": "write(rows, block_id)",
     "upsert_block_bundle": "batch_write(rows, bundle_id)",
     "batch_upsert_block_bundle": "batch_write(rows, bundle_id)",
@@ -57,7 +59,8 @@ BLOCK_TABLE_METHODS = {
 }
 
 TIME_TABLE_METHODS = {
-    "get_value": "get(row_id)",
+    "get_value": "TimeTable(table_id, time_at).get(row_id): pass the time to the constructor, "
+                 "or get() reads the latest value",
     "upsert_time_rows": "write(rows, time_at)",
     "batch_upsert_time_rows": "batch_write(rows)",
     "cancel_batch_write_job": _NO_CANCEL,

@@ -86,6 +86,19 @@ def test_examples_of_method_hints():
         EventTable("demo.events.eth").upsert_block([], "0xabc")
 
 
+def test_read_hints_keep_the_block_or_time():
+    # The old readers took the block or time as an argument; a hint that only said get(id) would
+    # lead to code that runs and silently reads the latest value instead.
+    for table, name, expected in (
+        (TimeTable("demo.prices"), "get_value", "TimeTable(table_id, time_at).get(row_id)"),
+        (EventTable("demo.events.eth"), "get_event", "EventTable(table_id, block_id).get(event_id)"),
+        (StateTable("demo.states.eth"), "get_state", "StateTable(table_id, block_id).get(state_id)"),
+    ):
+        with pytest.raises(RemovedAttributeError) as exc:
+            getattr(table, name)
+        assert expected in str(exc.value) and "constructor" in str(exc.value)
+
+
 def test_live_attributes_and_unknown_ones_are_untouched():
     t = NormalTable("demo.records")
     assert t.name == "demo.records" and callable(t.get) and repr(t) == "NormalTable('demo.records')"
